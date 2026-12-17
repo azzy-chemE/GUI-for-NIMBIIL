@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+*.local.html
+*.local.json
+*.local.gz
+*.local.b64
+node_modules/
+results/
+Final/
+test-results/
+
+*.local.html.tmp
+.ruff_cache/
