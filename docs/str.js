@@ -315,6 +315,10 @@
     if (files.has(particleFile)) {
       try {
         const p = (await json(files, particleFile)).settings;
+        if (uni && fieldTag && count === "50" && day === 5) {
+          run.settings.track_seed = num(p.seed);
+          run.settings.release_y_index = num(m.slice_planes.find((s) => s.plane === "XZ")?.grid_index);
+        }
         const uptake = num(p.constant_qO2_pmol_cell_day);
         const cutoff = num(p.hypoxic_threshold_mg_L);
         if (p.oxygen_uptake_mode === "constant_qO2") run.settings.qO2_pmol_cell_day = uptake;
@@ -337,6 +341,13 @@
           run.source.push(dir + name);
         } catch (e) {
           warn(`${dir}${name}: ${e.message}`);
+        }
+      }
+      if (!uni && day === 5) {
+        try {
+          await window.ChoExposure.attach(files, run, dir);
+        } catch (e) {
+          warn(`${dir}particle_visits.csv: ${e.message}`);
         }
       }
     }

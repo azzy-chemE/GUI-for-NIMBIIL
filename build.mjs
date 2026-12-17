@@ -13,7 +13,12 @@ await import("./docs/xdr.js");
 await import("./docs/grids.js");
 await import("./docs/oxygen.js");
 
-export async function importResults(folder) {
+await import("./docs/kinetics.js");
+await import("./docs/loop.js");
+await import("./docs/exposure.js");
+await import("./docs/study.js");
+
+export async function importResults(folder, { study = false } = {}) {
   const files = new Map();
   async function index(prefix) {
     let entries;
@@ -32,12 +37,13 @@ export async function importResults(folder) {
     }
   }
   for (const prefix of ["outputs", "data/raw", "inputs/day5_reference"]) await index(prefix);
-  return ChoData.load(files);
+  const data = await ChoData.load(files);
+  return study ? ChoStudy.prepare(files, data) : data;
 }
 
 export async function bundle(result) {
   const asset = (name) => readFile(path.join(root, "docs", name), "utf8");
-  let html = await asset("index.html");
+  let html = (await asset("index.html")).replace(/\?v=\d+(?=")/g, "");
   for (const [, src] of html.matchAll(/<script src="([\w.-]+)"><\/script>/g)) {
     const source = await asset(src);
     html = html.replace('<script src="' + src + '"></script>', () => "<script>" + source + "</script>");
@@ -49,7 +55,8 @@ export async function bundle(result) {
 }
 
 export function sharedDataset(result) {
-  if (!result.cases?.length || result.warnings?.length) throw Error("Resolve import warnings before publication.");
+  if (!result.cases?.length || result.warnings?.length)
+    throw Error("Resolve import warnings before publication.");
   const raw = JSON.stringify(result);
   if (
     /\/Users\/|\/home\/|OneDrive|[a-z]:\\\\|https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|-----BEGIN [A-Z ]*PRIVATE KEY/i.test(
@@ -78,7 +85,7 @@ export function sharedDataset(result) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const shared = process.argv[2] === "--shared";
   const folder = path.resolve(process.argv[shared ? 3 : 2] || path.join(root, "../Use/Code/10/Final"));
-  const result = await importResults(folder);
+  const result = await importResults(folder, { study: true });
   for (const warning of result.warnings) console.warn(warning);
   if (!result.cases.length)
     throw Error("No complete cases. Pass the path to the Final directory containing outputs/.");

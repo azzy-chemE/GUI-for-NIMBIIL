@@ -14,6 +14,7 @@ WEB = ROOT / "docs"
 def page():
     """Use the same assets as the offline build, including any local results."""
     html = (WEB / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r'\?v=\d+(?=")', "", html)
     css = (WEB / "style.css").read_text(encoding="utf-8")
     html = html.replace(
         '<link rel="stylesheet" href="style.css">', f"<style>{css}</style>"

@@ -14,7 +14,7 @@ test("published snapshot matches the index and supports all analysis views", asy
   assert.equal(manifest.schema, 1);
   assert.equal(bytes.length, manifest.bytes);
   assert.equal(createHash("sha256").update(raw).digest("hex"), manifest.sha256);
-  const { cases, ref, network, warnings } = JSON.parse(raw);
+  const { cases, ref, study, warnings } = JSON.parse(raw);
   assert.deepEqual(warnings, []);
   assert.equal(cases.length, manifest.cases);
   assert.equal(new Set(cases.map((c) => c.id)).size, manifest.cases);
@@ -22,14 +22,55 @@ test("published snapshot matches the index and supports all analysis views", asy
     cases.reduce((n, c) => n + c.rows.length, 0),
     manifest.compartments,
   );
-  assert.deepEqual([...new Set(cases.map((c) => c.reactor))].sort(), ["Ambr 250", "UniVessel", "Xcellerex 2000"]);
+  assert.deepEqual([...new Set(cases.map((c) => c.reactor))].sort(), [
+    "Ambr 250",
+    "UniVessel",
+    "Xcellerex 2000",
+  ]);
   for (const [name, count] of Object.entries(manifest.reactors)) {
     assert.equal(cases.filter((c) => c.reactor === name).length, count);
   }
   assert(cases.every((c) => c.grid?.cells?.length && c.rows.length));
-  assert(cases.some((c) => c.pfr && c.visits) && cases.some((c) => c.history));
+  assert.equal(study, 1);
+  assert.deepEqual(manifest.reactors, { UniVessel: 4, "Ambr 250": 4, "Xcellerex 2000": 1 });
+  for (const reactor of ["UniVessel", "Ambr 250"]) {
+    const loops = cases.filter((c) => c.reactor === reactor);
+    assert.deepEqual(
+      loops.map((c) => c.pfr.at(-1).time),
+      [70, 80, 90, 120],
+    );
+  }
+  const xdr = cases.find((c) => c.reactor === "Xcellerex 2000");
+  assert.equal(xdr.family, "38 s");
+  assert(!xdr.pfr && !xdr.history);
+  ChoKinetics.configure(ref);
+  for (const c of cases) {
+    const profiles = ChoKinetics.profile(c.condition);
+    assert.equal(profiles.length, 113);
+    const { summary, visits } = ChoExposure.analyze(c);
+    assert.equal(summary.length, 3);
+    assert(visits.length > 0);
+    assert(
+      c.rows.every((r) =>
+        [
+          "do",
+          "kla",
+          "gas",
+          "vcd",
+          "glucose",
+          "lactate",
+          "ammonia",
+          "glutamine",
+          "titer",
+          "o2",
+          "our",
+          "volume",
+        ].every((k) => Number.isFinite(r[k])),
+      ),
+    );
+    assert(Math.abs(ChoData.stats(c.rows, "vcd").mean - profiles.find((r) => r.time === 5).vcd) < 1e-5);
+  }
   assert(ref.profiles.length && ref.observations.length && ref.calibration.length);
-  assert(network.checked >= 5 && network.error < 1e-5);
   assert(cases.flatMap((c) => c.source).every((p) => p.startsWith("outputs/") && !p.includes("..")));
 });
 

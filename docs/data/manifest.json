@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "sha256": "170fc3f8fb0d2ab8701c3d6ad785a41465c6691603bd79f571848595d826771a",
-  "bytes": 10855258,
-  "cases": 41,
-  "compartments": 70850,
+  "sha256": "49864a84ca0fce818ee1f455d58cd5d316e3bf4dff8b9b77b733a96e465a51f7",
+  "bytes": 984284,
+  "cases": 9,
+  "compartments": 2394,
   "reactors": {
-    "Ambr 250": 25,
-    "UniVessel": 5,
-    "Xcellerex 2000": 11
+    "UniVessel": 4,
+    "Ambr 250": 4,
+    "Xcellerex 2000": 1
   }
 }

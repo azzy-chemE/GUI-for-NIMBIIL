@@ -1,6 +1,6 @@
 // Shared SVG plots for continuous profiles, observations and piecewise-constant visits.
 (() => {
-  const palette = ["#007e78", "#cf6438", "#4567bc", "#aa4982", "#996d11"];
+  const palette = ["#145882", "#c04d29", "#018174", "#8c3b73", "#8a6619"];
   const ink = "#152f40",
     muted = "#557080",
     grid = "#e3ebee";
@@ -116,7 +116,12 @@
       marginBottom: "2px",
     });
     element(header, "div", { fontWeight: "600" }, yScale.label(yLabel));
-    const legend = element(header, "div", { display: "flex", flexWrap: "wrap", gap: "4px 14px", minWidth: "0" });
+    const legend = element(header, "div", {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: "4px 14px",
+      minWidth: "0",
+    });
     for (const s of traces) {
       const item = element(legend, "span", {
         display: "inline-flex",
@@ -267,6 +272,7 @@
       cursor = svg(chart, "g", { visibility: "hidden", "pointer-events": "none" });
     }
 
+    const unit = yLabel.match(/\(([^()]*)\)$/)?.[1];
     function inspect(index) {
       if (!cursor || active === index) return;
       active = index;
@@ -274,9 +280,16 @@
         pos = px(x);
       cursor.replaceChildren();
       cursor.setAttribute("visibility", "visible");
-      svg(cursor, "line", { x1: pos, x2: pos, y1: top, y2: bottom, stroke: muted, "stroke-dasharray": "2 3" });
+      svg(cursor, "line", {
+        x1: pos,
+        x2: pos,
+        y1: top,
+        y2: bottom,
+        stroke: muted,
+        "stroke-dasharray": "2 3",
+      });
       tip.replaceChildren();
-      element(tip, "div", { fontWeight: "600", marginBottom: "2px" }, xLabel + "  " + format(x, 14));
+      element(tip, "div", { fontWeight: "600", marginBottom: "2px" }, xLabel + "  " + format(x, 7));
       for (const s of traces) {
         if (x < s.points[0][0] || x > s.points.at(-1)[0]) continue;
         const [at, value] = s.points[locate(s.points, x, (p) => p[0], s.step)];
@@ -297,8 +310,8 @@
           marginTop: "3px",
           borderLeft: "3px solid " + s.color,
         });
-        element(row, "span", {}, s.name + (shown === x ? "" : " at " + format(shown, 14)));
-        element(row, "strong", {}, format(value, 14));
+        element(row, "span", {}, s.name + (shown === x ? "" : " at " + format(shown, 7)));
+        element(row, "strong", {}, format(value, 8) + (unit ? " " + unit : ""));
       }
       tip.style.display = "block";
       const xPos = pos + tip.offsetWidth + 16 > width ? pos - tip.offsetWidth - 12 : pos + 12;

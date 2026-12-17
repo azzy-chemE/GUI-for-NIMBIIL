@@ -1,0 +1,134 @@
+// Optional browser regression check. Supply a fresh Playwright Page so the same
+// checks can run against either an HTTP preview or the deployed GitHub Pages site.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+export async function checkDashboard(page) {
+  const byId = (id) => page.locator("#" + id);
+  const tabs = ["Overview", "Cell kinetics", "Cell exposure", "Compare", "Glycosylation", "Export"];
+  const show = (name) => page.getByRole("tab", { name, exact: true }).click();
+  const press = (name) => page.getByRole("button", { name, exact: true }).first().click();
+  const choose = (id, value) => byId(id).selectOption(value);
+  const choices = (id) => page.locator("#" + id + " option").evaluateAll((list) => list.map((e) => e.value));
+  const download = async (selector) => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator(selector).click()]);
+    return readFile(await file.path(), "utf8");
+  };
+  const assertLayout = async (label) => {
+    const excess = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert(excess <= 1, label + " overflows by " + excess + " pixels");
+    assert.doesNotMatch(await byId("view").innerText(), /\bNaN\b|\bundefined\b|\bInfinity\b/);
+  };
+  await byId("workspace").waitFor({ state: "visible", timeout: 60000 });
+  assert.equal(await byId("status").innerText(), "9 shared cases");
+  assert.equal(await byId("open").isVisible(), false);
+  await byId("tab-0").focus();
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await byId("tab-5").getAttribute("aria-selected"), "true");
+  await page.keyboard.press("Home");
+  const common = {};
+  const record = async (id) => {
+    const opts = await choices(id);
+    assert(opts.length > 1);
+    if (common[id]) assert.deepEqual(opts, common[id]);
+    common[id] = opts;
+  };
+  let tested = 0;
+  for (const name of ["UniVessel", "Ambr 250", "Xcellerex 2000"]) {
+    await press(name);
+    const tank = name === "Xcellerex 2000";
+    assert.deepEqual(
+      await page.locator("[data-time]").allTextContents(),
+      tank ? [] : ["70 s", "80 s", "90 s", "120 s"],
+    );
+    if (tank) assert.match(await byId("selectors").innerText(), /No external loop/);
+    const times = tank ? [null] : [70, 80, 90, 120];
+    let prev = Infinity;
+    for (const t of times) {
+      if (t) await press(t + " s");
+      await show("Overview");
+      assert.equal(await page.locator("[data-reactor][aria-pressed=true]").textContent(), name);
+      assert.deepEqual(await page.getByRole("tab").allTextContents(), tabs);
+      assert.doesNotMatch(
+        await byId("selectors").innerText(),
+        /Culture day|Day 5|5 min|snapshot|kLa|density|partition/i,
+      );
+      assert.equal(await page.locator("#sections canvas").count(), 2);
+      await record("variable");
+      await assertLayout(name);
+      if (t) {
+        const outlet = Number(
+          (await page.locator(".stats").innerText()).match(/Loop outlet DO\s*([\d.]+)/)?.[1],
+        );
+        assert(outlet > 0 && outlet < prev, "Expected falling outlet DO at longer residence");
+        prev = outlet;
+      }
+      await show("Cell kinetics");
+      await record("kineticKey");
+      assert(await page.locator("#kineticPlot svg[role=group]").isVisible());
+      await show("Cell exposure");
+      await record("visitKey");
+      assert(await page.locator("#tracks svg[role=group]").isVisible());
+      assert.equal((await choices("cell")).length, 4);
+      await show("Compare");
+      await record("compareKey");
+      assert.equal((await choices("compareCase")).length, 8);
+      await show("Glycosylation");
+      assert(await byId("template").isVisible());
+      await show("Export");
+      assert.equal(await page.locator("[data-save]").count(), 5);
+      await assertLayout("Export");
+      tested++;
+    }
+    const meta = JSON.parse(await download("#metadata"));
+    assert.equal(meta.reactor, name);
+    assert.equal(meta.bulk_model.operation.oxygen_mode, "paper-setpoint");
+    const traces = await download('[data-save="kinetics"]');
+    assert.equal(traces.trim().split("\n").length, 114);
+    assert(!traces.includes("undefined"));
+    await show("Overview");
+    const rows = await download("#csv");
+    assert.equal(rows.trim().split("\n").length, meta.compartments + 1);
+    await byId("limit").fill("42");
+    await show("Cell exposure");
+    assert.match(await byId("view").innerText(), /42\.0%/);
+    await choose("cell", "1");
+    await choose("visitKey", "glucose");
+    const visits = await download("#visitsCsv");
+    assert.match(visits, /glucose_g_L/);
+    assert(
+      visits
+        .trim()
+        .split("\n")
+        .slice(1)
+        .every((l) => l.startsWith("1,")),
+    );
+    await choose("cell", "all");
+    await show("Cell kinetics");
+    await choose("kineticKey", "glucose");
+    await choose("units", "scaled");
+    await choose("kineticKey", "vcd");
+    await show("Overview");
+    await choose("variable", "titer");
+    await choose("variable", "do");
+    await byId("limit").fill("10");
+    await show("Cell exposure");
+  }
+  assert.equal(tested, 9);
+  await press("Ambr 250");
+  assert.equal(await byId("tab-2").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator("[data-time][aria-pressed=true]").textContent(), "120 s");
+  await press("80 s");
+  await press("UniVessel");
+  assert.equal(await page.locator("[data-time][aria-pressed=true]").textContent(), "80 s");
+  for (const width of [360, 768, 1024]) {
+    await page.setViewportSize({ width, height: 850 });
+    for (const name of tabs) {
+      await show(name);
+      await assertLayout(name + " at " + width);
+    }
+  }
+  console.log(
+    "Verified nine cases, all six tabs, common variables, data exports, keyboard controls and responsive widths.",
+  );
+}

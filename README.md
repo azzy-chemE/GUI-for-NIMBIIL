@@ -1,79 +1,64 @@
-# The CHOMatrix
+# CHOMatrix
 
-NIIMBL bioreactor analysis for CHO compartment models. The original Streamlit interface was developed by Alexa Q. Xiang and Ashley Torralba at The Ohio State University.
+[Open CHOMatrix](https://satchit4.github.io/CHOMatrix/) · [Published cases](docs/data/manifest.json)
 
-## [Open the shared app](https://satchit4.github.io/CHOMatrix/)
+CHOMatrix displays simulations of CHO cultures in three bioreactors. GitHub Pages serves the interface and the [processed results](docs/data/results.json.gz). No sign-in, installation, local model files or running research computer are needed. The results are public and downloadable.
 
-The app loads all 41 saved cases from GitHub Pages. No installation, local folder, login or running research computer is required. Choose a bioreactor and a saved condition. The initial view shows the UniVessel day-5 CFD-field partition.
+The original NIIMBL interface was developed by Alexa Q. Xiang and Ashley Torralba at The Ohio State University.
 
-| Reactor | Cases |
-| --- | ---: |
-| UniVessel | 5 |
-| Ambr 250 | 25 |
-| Xcellerex 2000 | 11 |
+## Choose a reactor
 
-The [published data](docs/data/results.json.gz) contain the normalized case records, grid memberships, study references and exchange network used by the GUI. **These results are public and downloadable.** Original CFD exports, private project directories and full solver manifests are excluded. The [manifest](docs/data/manifest.json) records the counts and SHA-256 of the uncompressed JSON. The browser checks the download before displaying the results.
-
-## Select a case
-
-| System | Saved results under `Final/outputs/` | Interpretation |
+| Reactor | Loop residence | Spatial model |
 | --- | --- | --- |
-| UniVessel | `univessel/day_*/n_*/<condition>/` | Spatial and CFD-field partitions of a stirred tank with an external plug-flow loop. A separate integrated day-5 endpoint uses its matching geometry. |
-| Ambr 250 | `constant_our_snapshots/day_*/<condition>/` | Historical OpenFOAM geometry proxy for the nominal 5 L study. The bypass reference has no PFR. |
-| Xcellerex 2000 | `xcellerex2000/day_*/` and `day_*_count_sweep*/n_*/` | Tank-only culture snapshots on the five-minute CFD field, including refinement studies. |
-| Xcellerex 2000 | `xcellerex2000/sparging_38s/gas_fraction_n50/` | A separate fixed flow field. Includes cell-free transfer, cell-loading comparisons and target kLa studies. |
+| UniVessel | 70, 80, 90 or 120 s | Calculated steady fields on the 50-compartment CFD partition. The 80 s solution is checked against the original export. |
+| Ambr 250 | 70, 80, 90 or 120 s | Saved 536-compartment solutions from the nominal 5 L study. The Ambr geometry is a flow proxy. The modeled volume does not describe a physical 250 mL fill. |
+| Xcellerex 2000 | No external loop | Calculated steady fields on the 50-compartment, 38 s sparging snapshot at its native transfer coefficients. |
 
-**Overview** displays actual compartment sections in metres. The depth controls select occupied planes. Missing membership data falls back to labeled centroid projections. Each color scale spans the selected run. The tank mean is weighted by modeled liquid volume. Low-DO volume uses a strict less-than cutoff. Dissolved oxygen is expressed as percent air saturation and can exceed 100%. The reported speed is the magnitude of the compartment-mean velocity vector.
+The spatial calculations use a common 120 h culture state. Changing reactors preserves the active analysis and the last loop residence. The default view is UniVessel at 80 s. No other culture days, mesh choices, density sweeps or kLa adjustments appear in the case selector. The full culture trajectory remains available in Cell kinetics.
 
-**PFR profile** follows loop residence time. Sensor markers are model predictions. **Cell exposure** distinguishes completed and censored passes from the 120 s visit histories. The UniVessel visit table includes only PFR entrants. **Compare** verifies matching visit times and compartment IDs before overlaying Xcellerex cell histories. Different meshes are compared by summary statistics, axial profiles or cumulative liquid-volume distributions.
+## Six views
 
-**Cell kinetics** uses `inputs/day5_reference/trajectories.csv` and its fitted configuration. These trajectories supply bulk constraints to the snapshots. They are shared across geometries. The separate ODE result is an integrated endpoint. Figure 4 data come from `data/raw/anana_figure4_six_states.csv`. VCD has absolute units. Choose **Normalized overlay** for chemicals with fitted scales. Glutamine is unmeasured and is kept separate from glutamate. Feed concentrations are inferred. The Figure 2 analytical oxygen fit and leave-one-residence-out scores come from `outputs/constant_our_calibration/`. Fit agreement does not establish independent validation of the CFD model.
-
-**Glycosylation** accepts measured CSVs for a selected case. Use increasing hours and percentages totaling 100 ± 0.5 per row. No glycan trajectory is generated from the culture model. The import is held in the browser session.
+- **Overview** shows vertical and horizontal sections of the wet CFD grid. Use the depth sliders to move through occupied planes. Select a region or focus a map and use the arrow keys and Enter to inspect it. Each case uses its own color range. The histogram uses the same scale and weights each compartment by liquid volume. DO is percent air saturation. The cutoff counts values strictly below it.
+- **Cell kinetics** calculates the bulk culture over 14 days. The guide marks the time used for the spatial calculation. Points are digitized reference study data used in fitting. The normalized overlay divides chemical concentrations by their fitted scales. Glutamine is an unmeasured prediction. The experiment reported glutamate. The feed profile is inferred.
+- **Cell exposure** overlays three simulated paths or isolates one. Each path samples stationary compartment concentrations. Residence times include repeat visits. Mean DO is time-weighted. The low-DO threshold is shared with Overview. The visits CSV includes concentrations and the available position or axial fraction for each interval.
+- **Compare** plots cumulative liquid-volume distributions on one scale and lists all nine cases. Different meshes have different compartment IDs. The comparison uses distributions, without assuming that matching IDs are the same location.
+- **Glycosylation** accepts a measured CSV for the selected case. Times must increase and percentages must total 100 ± 0.5 per row. The file stays in the current browser session. No glycoform trajectory is inferred from the kinetic model.
+- **Export** provides the tank, visits, kinetics, inferred feed and study observations as CSV files. The JSON summary contains fitted parameters, model assumptions, units and source paths relative to the research project. **Print / PDF** prints the active view.
 
 ```csv
 time_hr,G0F_pct,G1F_pct,G2F_pct,Man5_pct,Other_pct
 ```
 
-**Export** provides the case’s inputs, result filenames, solver command, full-precision CSV tables, JSON summary and printable report. Choose **Print / PDF** on a plot tab to save that view through the browser print dialog.
+## What the calculations mean
 
-## New calculations
+[kinetics.js](docs/kinetics.js) implements the ten-state balance in `src/standalone/solve_novo_v2.py` with the shared fitted parameter set. The model uses a fixed 40% oxygen setpoint in the bulk culture, three cell phenotypes, glucose, lactate, glutamine, antibody, ammonia and a loop-exposure memory state. The reference study supplies the exposure dose via its oxygen observations. The browser calculates this trajectory for the active condition. An RK4 integration at 1/16 h reproduces the 565 supplied reference time points to within 0.00001 in each reported concentration unit.
 
-In the optional offline version, **Prepare model run** generates a command for the existing project under `Final`. It identifies the expected output directory and lets you open an existing match. Check the destination before running a command because the solver may overwrite that condition. The original solver code, dependencies and CFD inputs are required only for regenerating results.
+The two loop vessels share a bulk trajectory for a given residence time. Flow fields determine local gradients. The Xcellerex bulk calculation uses the zero-pass reference and has no loop dose. The culture fit supplies the cell and metabolite means for the spatial calculation. Spatial oxygen does not feed back into the 14-day fit. The observations are calibration inputs and cannot independently validate transfer to another vessel.
 
-| Model entry point in `Final/` | Source field |
-| --- | --- |
-| `run_day5.py` with `src/compartment_model/o2_compartment_model.py` | `data/Univessel` or `data/AMBR250/Case1` |
-| `run_univessel_day5_ode.py` and `plot_univessel_field_aware_counts.mjs --cell-exposure-csv` | Day-5 UniVessel CFD-field partition |
-| `run_xcellerex.py` | `../data/XL2000/VoFAfterSparging5Minutes` |
-| `run_xdr2000_oxygen.mjs`, `run_xdr2000_cell_free.mjs`, `run_xdr2000_target_kla.mjs` | `../data/XL2000/38SecondsSparging_XDR2000` |
+[study.js](docs/study.js) assembles the nine cases for publication. [loop.js](docs/loop.js) checks the fitted constants and operating conditions, then solves the stationary compartment balances using the shared local rates.
 
-**Oxygen sensitivity** solves a steady oxygen balance in the browser for the 38 s Xcellerex network. It holds the saved liquid volumes and directed exchange rates fixed, scales each local kLa by the ratio of target to baseline mean, and applies the saved availability-limited oxygen uptake. The calculation changes neither CFD nor fitted culture kinetics. The user controls cover 0–20 million cells/mL and mean kLa from 2 h⁻¹ to the saved baseline. The bounds are interface limits. Their experimental validity has not been established.
+- UniVessel retains the CFD exchange frequencies of the 80 s reference and recomputes circulation, loop transport, culture states and oxygen on the pump route for each residence. Each of the 50 loop stages uses the selected circulation. The 80 s regression checks all tank and loop concentrations. The three other times are model projections.
+- The Ambr exports lack the complete exchange matrices needed to rebuild the tank. The app uses the four saved fields and checks that kinetic constants, feed, saturation, oxygen uptake and culture anchors agree with the common model.
+- Xcellerex uses a fixed exchange network, the original gas transfer field and the same specific oxygen uptake. Feed scales with tank volume to preserve fractional dilution. Local oxygen follows the steady transfer and uptake balance without imposing the 40% bulk setpoint on the map. The 38 s timestamp identifies one CFD field. It does not represent the length of the cell traces.
 
-The calculation checks the exchange balance, saturation and uptake constants and reproduces the available steady compartment fields before the controls appear. A disagreement above 0.00001 percentage points disables sensitivity. The cell-free map is a transient snapshot and is excluded from that steady comparison. Scenario CSVs are labeled separately from stored cases.
+[exposure.js](docs/exposure.js) follows UniVessel cells 1, 2 and 4 from the same release sites for each loop flow. The 80 s test compares all 1,862 visits against the original paths. The first three Ambr tracks stop at the earlier of 120 s and their first loop exit. The three Xcellerex paths cover 120 s and sample the recalculated fields. These small samples illustrate individual cell histories. They cannot establish population exposure frequencies.
 
-## Maintainer workflow
+## Maintaining the published data
 
-The hosted site uses the files in `docs/` directly. To update the public dataset, run the checks against the private model project, then build and review the two files in `docs/data/` before pushing. No GitHub job needs access to the original project or its raw inputs.
+The public site uses `docs/` on `feature/bioreactor-results`. Raw CFD exports, absolute paths and full solver manifests stay outside the repository. Run the following commands from the checkout with the source project's `Final` folder available. The reader regression checks the full source archive separately from the nine displayed cases.
 
 ```sh
-node --test tests/readers.mjs tests/shared.mjs
 node tests/real-data.mjs /path/to/Final
+node tests/exposure.mjs /path/to/Final
+node tests/loop.mjs /path/to/Final
 node build.mjs --shared /path/to/Final
-node --test tests/shared.mjs
+node --test tests/readers.mjs tests/kinetics.mjs tests/loop.mjs tests/exposure.mjs tests/shared.mjs
 ```
 
-The integration check covers geometry, status flags, matching physical units, the ODE endpoint, bypass logic, paired visits, the large mesh and the oxygen balance. Failure tests alter in-memory copies only. The shared build rejects import warnings and checks for common sensitive path and credential patterns. Always review new data for permission to publish.
+Review `docs/data/manifest.json` and the processed dataset before publishing an update. The browser checks the SHA-256 digest of the uncompressed JSON before opening it. New simulations become visible after a reviewed build is pushed to the publishing branch. The optional [browser checks](tests/browser.mjs) accept a Playwright page opened at the preview or live URL.
 
-### Optional offline use
+To make a portable HTML copy with the same nine cases, run `node build.mjs /path/to/Final`. The optional Streamlit entry point is `streamlit run app.py`. The shared web app runs independently of Streamlit.
 
-Open `docs/index.html` from disk and select a private `Final` folder, or use `node build.mjs /path/to/Final` to create the ignored portable file `CHOMatrix.local.html`. A folder selected on disk stays in that session. Only an explicit shared build followed by a Git push can change the published data.
+## Interface references
 
-### Optional Streamlit entry point
-
-```sh
-python3 -m pip install -r requirements.txt
-streamlit run app.py
-```
-
-Streamlit loads the repository dataset by default. Use `CHOMATRIX_LOCAL_DATA=1 streamlit run app.py` for a private portable build. The hosted version runs independently of Streamlit.
+The layout uses persistent reactor controls and one shared analysis bar. The compartment sections take priority over summary statistics. Labels, units and the histogram key sit next to their data. See [Memorisely on visual hierarchy](https://www.memorisely.com/blog/how-to-stop-ai-slop-in-your-ui), [Datawrapper on chart text](https://www.datawrapper.de/blog/text-in-data-visualizations) and [GOV.UK on tabs](https://design-system.service.gov.uk/components/tabs/).
