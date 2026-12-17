@@ -14,14 +14,16 @@
     <circle cx="6" cy="28" r="3"/><circle cx="17" cy="28" r="4"/><circle cx="28" cy="28" r="3"/></svg>
     <span>The CHOMatrix</span></div>
   <div class="byline">NIIMBL <span> / </span> Bioreactor analysis</div>
-  <div class="grow"></div><span id="status" role="status">Reading local results…</span>
-  <button id="open"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 19V5h7l2 3h10v4M2 19l3-8h17l-3 8z" stroke-linejoin="round"/></svg>Open folder</button>
+  <div class="grow"></div><span id="status" role="status">Loading results…</span>
+  <button id="open" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 19V5h7l2 3h10v4M2 19l3-8h17l-3 8z" stroke-linejoin="round"/></svg>Open folder</button>
   <input id="folder" type="file" webkitdirectory multiple hidden>
 </header>
 <div id="message" role="alert" hidden></div>
 <div id="start" class="card">
   <h1>Bioreactor results</h1>
-  <p id="startText">Reading saved cases…</p>
+  <p id="startText" role="status">Reading saved cases…</p>
+  <progress id="loading" aria-label="Loading shared cases" style="accent-color:#00756e;width:100%" hidden></progress>
+  <button class="primary" id="retry" hidden>Retry download</button>
   <button class="primary" id="browse" hidden>Select the Final folder</button>
 </div>
 <div id="workspace" hidden>

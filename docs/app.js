@@ -83,6 +83,12 @@
     visitKey = "do",
     sensor = 0.96;
   const view = $("view");
+  // The hosted app reads only the version published alongside its assets.
+  const embedded = $("bundle").textContent.trim();
+  const hasBundle = embedded && !embedded.startsWith("<!--");
+  const hosted = !hasBundle && ["http:", "https:"].includes(location.protocol);
+  const shared = hosted || $("bundle").dataset.source === "shared";
+  const caseStatus = () => `${db.cases.length} ${shared ? "shared" : "local"} cases`;
   const byId = (id) => db.cases.find((c) => c.id === id);
   const tauOf = (c) => Number(c.condition?.match(/^tau_(\d+)_s$/)?.[1]);
   const conditionName = (c) => (c.condition === "pfr_ref" ? "Bypass reference" : `${tauOf(c)} s PFR`);
@@ -152,8 +158,8 @@
       <p>${esc(ambr ? run.notes[0] : run.description)}</p></div>
       <div class="quiet">${esc(ambr ? run.description : run.notes[0])}</div>
       <hr><div class="eyebrow">Data source</div>
-      <div class="quiet">Local model exports<br>${db.cases.length} cases across ${distinct(db.cases.map((c) => c.reactor)).length} reactors</div>
-      <div class="downloads"><button id="provenance">Sources & commands</button><button id="newRun">Prepare model run</button></div>`;
+      <div class="quiet">${shared ? "Published model results" : "Local model exports"}<br>${db.cases.length} cases across ${distinct(db.cases.map((c) => c.reactor)).length} reactors</div>
+      <div class="downloads"><button id="provenance">Sources & commands</button>${shared ? "" : '<button id="newRun">Prepare model run</button>'}</div>`;
     for (const el of document.querySelectorAll("[data-reactor]"))
       el.onclick = () => choose(initial(peers(reactors[el.dataset.reactor])));
     $("set").onchange = (e) => {
@@ -165,7 +171,7 @@
     };
     $("case").onchange = (e) => choose(byId(e.target.value));
     $("provenance").onclick = () => go("Export");
-    $("newRun").onclick = () => go("Prepare run");
+    if ($("newRun")) $("newRun").onclick = () => go("Prepare run");
   }
   function go(name) {
     tab = name;
@@ -967,7 +973,9 @@
       ) +
       card(
         "Model and inputs",
-        "Paths are relative to the research project’s Final folder.",
+        shared
+          ? "The source filenames below document how these results were generated. The data are already loaded."
+          : "Paths are relative to the research project’s Final folder.",
         `<p>${esc(run.description)}</p>${run.notes.map((n) => `<p>${esc(n)}</p>`).join("")}
         <div class="gap">${table(
           ["Recorded parameter", "Value"],
@@ -1014,7 +1022,7 @@
     tab = "Overview";
     $("start").hidden = true;
     $("workspace").hidden = false;
-    $("status").textContent = `${db.cases.length} local cases`;
+    $("status").textContent = caseStatus();
     $("message").hidden = !db.warnings.length;
     $("message").innerHTML = db.warnings.length
       ? `<details><summary>${db.warnings.length} import warnings</summary>${db.warnings.map((w) => `<div>${esc(w)}</div>`).join("")}</details>`
@@ -1025,7 +1033,7 @@
     if (db) {
       $("message").textContent = `${error} The previous dataset remains open.`;
       $("message").hidden = false;
-      $("status").textContent = `${db.cases.length} local cases`;
+      $("status").textContent = caseStatus();
     } else {
       $("status").textContent = "No cases loaded";
       $("startText").textContent =
@@ -1052,20 +1060,74 @@
       $("open").disabled = $("browse").disabled = false;
     }
   };
+  async function unpack(bytes) {
+    // Some HTTP hosts decode .gz files before returning the response body.
+    if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+    const decoded = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Uint8Array(await new Response(decoded).arrayBuffer());
+  }
+
+  async function fetchShared() {
+    const index = await fetch("./data/manifest.json", { cache: "no-cache" });
+    check(index.ok, "The results index could not be loaded.");
+    const info = await index.json();
+    check(info.schema === 1 && /^[0-9a-f]{64}$/.test(info.sha256) && info.bytes > 0, "Invalid results index.");
+    $("startText").textContent =
+      `Loading ${info.cases} cases for ${Object.keys(info.reactors).length} bioreactors…`;
+    const response = await fetch("./data/results.json.gz?v=" + info.sha256);
+    check(response.ok, "The result file could not be downloaded.");
+    const reader = response.body.getReader();
+    const chunks = [];
+    const progress = $("loading");
+    progress.max = info.bytes;
+    progress.value = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      progress.value += value.byteLength;
+    }
+    $("startText").textContent = "Checking the downloaded results…";
+    const raw = await unpack(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", raw));
+    check(
+      Array.from(hash, (x) => x.toString(16).padStart(2, "0")).join("") === info.sha256,
+      "The results do not match the published version.",
+    );
+    const result = JSON.parse(new TextDecoder().decode(raw));
+    check(
+      result.cases.length === info.cases &&
+        result.cases.reduce((n, c) => n + c.rows.length, 0) === info.compartments,
+      "The result set is incomplete.",
+    );
+    return result;
+  }
+
   async function start() {
-    const encoded = $("bundle").textContent.trim();
-    if (!encoded || encoded.startsWith("<!--")) return empty();
+    $("open").hidden = shared;
+    $("retry").hidden = true;
+    $("loading").hidden = !hosted;
     $("open").disabled = true;
+    $("status").textContent = "Loading results…";
     try {
-      const bytes = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-      showData(await new Response(stream).json());
+      if (hosted) showData(await fetchShared());
+      else if (hasBundle) {
+        const bytes = Uint8Array.from(atob(embedded), (ch) => ch.charCodeAt(0));
+        showData(JSON.parse(new TextDecoder().decode(await unpack(bytes))));
+      } else empty();
     } catch (e) {
-      empty(`Could not open the local build. ${e.message}`);
+      if (!shared) return empty(`Could not open the local build. ${e.message}`);
+      $("start").hidden = false;
+      $("workspace").hidden = true;
+      $("loading").hidden = true;
+      $("status").textContent = "Results unavailable";
+      $("startText").textContent = `The shared results could not be opened. ${e.message}`;
+      $("retry").hidden = false;
     } finally {
       $("open").disabled = false;
     }
   }
+  $("retry").onclick = start;
   start();
 
   function sensitivity() {

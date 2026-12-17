@@ -2,26 +2,17 @@
 
 NIIMBL bioreactor analysis for CHO compartment models. The original Streamlit interface was developed by Alexa Q. Xiang and Ashley Torralba at The Ohio State University.
 
-## Open saved results
+## [Open the shared app](https://satchit4.github.io/CHOMatrix/)
 
-Open [web/index.html](web/index.html) locally in a current desktop browser and choose **Open folder**. Select the project’s `Final` directory containing `outputs/`, `inputs/` and `data/`. The browser reads the matching CSV and JSON files on this computer. The repository contains the interface and import code. Keep the model project, CFD exports, generated reports and local HTML builds private.
+The app loads all 41 saved cases from GitHub Pages. No installation, local folder, login or running research computer is required. Choose a bioreactor and a saved condition. The initial view shows the UniVessel day-5 CFD-field partition.
 
-For a self-contained copy with the results already loaded, use Node.js 20 or newer from the CHOMatrix checkout. No npm installation is needed.
+| Reactor | Cases |
+| --- | ---: |
+| UniVessel | 5 |
+| Ambr 250 | 25 |
+| Xcellerex 2000 | 11 |
 
-```sh
-node build.mjs /path/to/Final
-```
-
-Open `CHOMatrix.local.html`. In the sibling checkout layout, `node build.mjs` defaults to `../Use/Code/10/Final`. Rebuild after replacing results or changing the interface. **Open folder** refreshes the current session without replacing the saved file. The portable copy contains research data and is ignored by Git.
-
-### Streamlit
-
-```sh
-python3 -m pip install -r requirements.txt
-streamlit run app.py
-```
-
-The Streamlit entry point embeds the same browser interface and reads the portable result payload when present. The project configuration binds the app to localhost. To start without embedded data, run `CHOMATRIX_LOCAL_DATA=0 streamlit run app.py`. Anyone with access to a session with embedded data can read those results.
+The [published data](docs/data/results.json.gz) contain the normalized case records, grid memberships, study references and exchange network used by the GUI. **These results are public and downloadable.** Original CFD exports, private project directories and full solver manifests are excluded. The [manifest](docs/data/manifest.json) records the counts and SHA-256 of the uncompressed JSON. The browser checks the download before displaying the results.
 
 ## Select a case
 
@@ -48,7 +39,7 @@ time_hr,G0F_pct,G1F_pct,G2F_pct,Man5_pct,Other_pct
 
 ## New calculations
 
-**Prepare model run** generates a command for the existing project under `Final`. It identifies the expected output directory and lets you open an existing match. Check the destination before running a command because the solver may overwrite that condition. The original solver code, dependencies and CFD inputs are required only for regenerating results.
+In the optional offline version, **Prepare model run** generates a command for the existing project under `Final`. It identifies the expected output directory and lets you open an existing match. Check the destination before running a command because the solver may overwrite that condition. The original solver code, dependencies and CFD inputs are required only for regenerating results.
 
 | Model entry point in `Final/` | Source field |
 | --- | --- |
@@ -61,11 +52,28 @@ time_hr,G0F_pct,G1F_pct,G2F_pct,Man5_pct,Other_pct
 
 The calculation checks the exchange balance, saturation and uptake constants and reproduces the available steady compartment fields before the controls appear. A disagreement above 0.00001 percentage points disables sensitivity. The cell-free map is a transient snapshot and is excluded from that steady comparison. Scenario CSVs are labeled separately from stored cases.
 
-## Checks
+## Maintainer workflow
+
+The hosted site uses the files in `docs/` directly. To update the public dataset, run the checks against the private model project, then build and review the two files in `docs/data/` before pushing. No GitHub job needs access to the original project or its raw inputs.
 
 ```sh
-node --test tests/readers.mjs
+node --test tests/readers.mjs tests/shared.mjs
 node tests/real-data.mjs /path/to/Final
+node build.mjs --shared /path/to/Final
+node --test tests/shared.mjs
 ```
 
-The first command needs no external files. The second is an integration check for the full research directory. It tests geometry, status flags, matching physical units, the ODE endpoint, bypass logic, paired visits, the large mesh and the oxygen balance. Failure tests alter in-memory copies only. Partially available datasets can still be explored in the GUI. Failed cases are excluded and import warnings are shown.
+The integration check covers geometry, status flags, matching physical units, the ODE endpoint, bypass logic, paired visits, the large mesh and the oxygen balance. Failure tests alter in-memory copies only. The shared build rejects import warnings and checks for common sensitive path and credential patterns. Always review new data for permission to publish.
+
+### Optional offline use
+
+Open `docs/index.html` from disk and select a private `Final` folder, or use `node build.mjs /path/to/Final` to create the ignored portable file `CHOMatrix.local.html`. A folder selected on disk stays in that session. Only an explicit shared build followed by a Git push can change the published data.
+
+### Optional Streamlit entry point
+
+```sh
+python3 -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+Streamlit loads the repository dataset by default. Use `CHOMATRIX_LOCAL_DATA=1 streamlit run app.py` for a private portable build. The hosted version runs independently of Streamlit.
