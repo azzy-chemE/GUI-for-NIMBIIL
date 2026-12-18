@@ -17,7 +17,10 @@
     const map = new Map();
     for (const row of rows) {
       const id = row[key];
-      check(id != null && String(id).trim() !== "" && !map.has(String(id)), `Missing or duplicate ${key} (${id})`);
+      check(
+        id != null && String(id).trim() !== "" && !map.has(String(id)),
+        `Missing or duplicate ${key} (${id})`,
+      );
       map.set(String(id), row);
     }
     return map;
@@ -230,12 +233,13 @@
     return { cases, ref, warnings, network };
   }
   const allowed = (p) =>
-    /^(?:outputs\/(?:univessel|constant_our_snapshots|constant_our_calibration|xcellerex2000)\/|inputs\/day5_reference\/|data\/raw\/anana_figure4_six_states\.csv$)/.test(
+    /^data\/AMBR250\/Case1\/5\/(?:C|U|alpha\.water)$/.test(p) ||
+    (/^(?:outputs\/(?:univessel|constant_our_snapshots|constant_our_calibration|xcellerex2000)\/|inputs\/day5_reference\/|data\/raw\/anana_figure4_six_states\.csv$)/.test(
       p,
     ) &&
-    /\.(csv|json)$/i.test(p) &&
-    !p.includes("/archive/") &&
-    !p.includes("..");
+      /\.(csv|json)$/i.test(p) &&
+      !p.includes("/archive/") &&
+      !p.includes(".."));
   function assay(text) {
     const rows = parseCSV(text),
       keys = ["G0F_pct", "G1F_pct", "G2F_pct", "Man5_pct", "Other_pct"];

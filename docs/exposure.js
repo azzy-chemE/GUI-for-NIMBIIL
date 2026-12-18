@@ -154,7 +154,7 @@
 
   function analyze(run, cutoff = 10) {
     check(run.tracks?.length && Number.isFinite(cutoff), "Missing cell tracks or invalid DO threshold");
-    const tank = new Map(run.rows.map((r) => [r.id, r]));
+    const tank = new Map((run.sourceRows ?? run.rows).map((r) => [r.id, r]));
     const byCell = new Map();
     const visits = run.tracks.map(([cell, code, end]) => {
       const id = Math.abs(code),
@@ -197,6 +197,12 @@
         position_basis: release ? "release_grid_center" : str ? "compartment_centroid" : "pfr_stage_midpoint",
         pfr_axial_fraction: str ? null : (id - 0.5) / (run.pfr.length - 1),
       };
+      if (str && run.regionById) {
+        row.source_compartment_id = id;
+        row.id = run.regionById.get(id);
+        check(row.id, "Missing Ambr map region for a recorded visit.");
+        if (!release) row.position_basis = "source_compartment_centroid";
+      }
       for (const key of fields) if (Number.isFinite(state[key])) row[key] = state[key];
       if (Number.isFinite(state.growth_h))
         Object.assign(row, { growth_h: state.growth_h, net_h: state.net_h });

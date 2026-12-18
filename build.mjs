@@ -17,6 +17,7 @@ await import("./docs/kinetics.js");
 await import("./docs/loop.js");
 await import("./docs/exposure.js");
 await import("./docs/ambr.js");
+await import("./docs/ambr-map.js");
 await import("./docs/transport.js");
 await import("./docs/culture.js");
 await import("./docs/study.js");
@@ -40,6 +41,7 @@ export async function importResults(folder, { study = false } = {}) {
     }
   }
   for (const prefix of ["outputs", "data/raw", "inputs/day5_reference"]) await index(prefix);
+  if (study) await index("data/AMBR250/Case1/5");
   const data = await ChoData.load(files);
   return study ? ChoStudy.prepare(files, data) : data;
 }

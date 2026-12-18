@@ -58,6 +58,18 @@ export async function checkDashboard(page) {
         /Culture day|Day 5|5 min|snapshot|kLa|density|partition/i,
       );
       assert.equal(await page.locator("#sections canvas").count(), 2);
+      assert.match(await byId("view").innerText(), /50 tank compartments/);
+      assert.match(await byId("pager").innerText(), /of 50\b/);
+      if (name === "Ambr 250") {
+        const planes = page.locator("#sections input[type=range]");
+        assert.deepEqual(await planes.evaluateAll((nodes) => nodes.map((n) => n.max)), ["23", "29"]);
+        await planes.first().press("ArrowRight");
+        const plan = page.locator("#sections canvas").last();
+        await plan.press("Home");
+        await plan.press("Enter");
+        const chosen = Number((await byId("picked").innerText()).match(/STR (\d+)/)?.[1]);
+        assert(chosen >= 1 && chosen <= 50);
+      }
       assert.equal(await page.locator("#view > .basis").count(), 0);
       assert(await byId("values").isVisible());
       await record("variable");
@@ -108,6 +120,14 @@ export async function checkDashboard(page) {
     const meta = JSON.parse(await download("#metadata"));
     assert.doesNotMatch(JSON.stringify(meta), removedNote);
     assert.equal(meta.reactor, name);
+    assert.equal(meta.compartments, 50);
+    if (name === "Ambr 250") {
+      assert.equal(meta.source_cell_count, 536);
+      const original = (await download("#sourceCsv")).trim().split("\n");
+      assert.equal(original.length, 537);
+      assert.match(original[0], /^source_compartment_id,compartment_id,/);
+      assert.equal(new Set(original.slice(1).map((line) => line.split(",")[1])).size, 50);
+    }
     assert.equal(meta.bulk_model.operation.oxygen_mode, "local-compartment-residence");
     assert.equal(meta.culture_hour, 336);
     const traces = await download('[data-save="kinetics"]');
@@ -130,6 +150,7 @@ export async function checkDashboard(page) {
     assert.match(visits, /glucose_g_L/);
     assert.match(visits, /specific_growth_per_h/);
     assert.match(visits, /culture_hour/);
+    if (name === "Ambr 250") assert.match(visits, /source_compartment_id/);
     assert(await page.locator("#cultureExposure svg[role=group]").isVisible());
     assert(
       visits

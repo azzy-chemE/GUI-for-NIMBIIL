@@ -129,7 +129,12 @@
         c === xdr ? data.network : c.reactor === "Ambr 250" ? await ChoAmbr.network(files, c) : net;
       c.culture = ChoCulture.simulate(c, flow, data.network);
     }
-    return { study: 2, cases: cases.map(spatialCase), ref: data.ref, warnings: data.warnings };
+    const published = cases.map(spatialCase);
+    const ambrMap = await ChoAmbrMap.build(
+      files,
+      published.filter((c) => c.reactor === "Ambr 250"),
+    );
+    return { study: 2, cases: published, ambrMap, ref: data.ref, warnings: data.warnings };
   }
 
   window.ChoStudy = { prepare, conditions };

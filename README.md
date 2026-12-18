@@ -11,14 +11,14 @@ The original NIIMBL interface was developed by Alexa Q. Xiang and Ashley Torralb
 | Reactor | Loop residence | Spatial model |
 | --- | --- | --- |
 | UniVessel | 70, 80, 90 or 120 s | 50 tank compartments and 50 loop stages. Changing the loop time changes the pump rate. |
-| Ambr 250 | 70, 80, 90 or 120 s | 536 tank compartments and 50 loop stages. The nominal 5 L study uses Ambr as a flow proxy. The modeled volume differs from a physical 250 mL fill. |
+| Ambr 250 | 70, 80, 90 or 120 s | 50 mapped compartments from 536 grid cells, plus 50 loop stages. The nominal 5 L study uses Ambr as a flow proxy. The modeled volume differs from a physical 250 mL fill. |
 | Xcellerex 2000 | No external loop | 50 compartments from the 38 s sparging field, with the original exchange and transfer coefficients. |
 
 The app opens at 336 h for UniVessel with an 80 s loop. Move the time slider anywhere from inoculation to day 14 in three-hour increments. Changing reactors preserves the time, active analysis and last applicable loop residence. Each of the nine cases has its own simulated culture trajectory.
 
 ## Six views
 
-- **Overview** shows sections of the wet CFD grid at the selected time. Move through occupied planes with the section sliders. Select a region or focus a map and use the arrow keys and Enter to inspect it. The histogram weights compartments by liquid volume and counts values strictly below the cutoff. Dissolved oxygen (DO) is percent air saturation.
+- **Overview** shows sections of the wet CFD grid at the selected time. Move through occupied planes with the section sliders. Select a region or focus a map and use the arrow keys and Enter to inspect it. The histogram weights mapped compartments by liquid volume. The low-DO readout uses the original grid and counts values strictly below the cutoff. Dissolved oxygen (DO) is percent air saturation.
 - **Cell kinetics** plots the population trajectory and marks the selected time. Points are digitized observations used in fitting. The normalized overlay divides chemical concentrations by their fitted scales. Glutamine is an unmeasured prediction. The experiment reported glutamate. The feed profile is inferred.
 - **Cell exposure** shows the 14-day oxygen history of the population and short examples of individual cell visits at the selected culture time. The visit table reports elapsed time, concentrations and available positions. The low-DO cutoff is shared with Overview. Changing it affects the display only.
 - **Compare** overlays two 14-day trajectories, compares their liquid-volume distributions at the same time and lists all nine cases. Compartment IDs refer to positions within each mesh.
@@ -28,6 +28,16 @@ The app opens at 336 h for UniVessel with an 80 s loop. Move the time slider any
 ```csv
 time_hr,G0F_pct,G1F_pct,G2F_pct,Man5_pct,Other_pct
 ```
+
+## How to read the Ambr map
+
+All three tanks show 50 compartments. [ambr-map.js](docs/ambr-map.js) groups Ambr’s 536 grid cells with the same volume-weighted Ward method used for UniVessel. Only regions sharing a face can merge. Position, speed and gas transfer have equal weight, with gas fraction and kLa sharing the transfer term. The same 50 regions apply across all four loop settings and all culture times.
+
+The plan and elevation views use a 24 × 24 × 30 mask of the retained tank. A position is occupied if it contains an OpenFOAM cell centre with liquid fraction at least 0.25 and speed at least 0.00001 m/s inside a retained model cell. The finer mask defines the outline only. The 536 model volumes determine all weights.
+
+- The map, table and comparison curves use regional means and summed volumes. Averaging can narrow the displayed range. The ODE, low-DO cutoff and particle exposures still use the original grid.
+- **Export → Original grid CSV** links each `source_compartment_id` to a map `compartment_id`. The visits CSV links the same IDs and retains the original concentrations, times and coordinates. PFR stage IDs stay separate.
+- In the mapped tank CSV, `below_cutoff` refers to the regional mean. Sum `volume_below_cutoff_L` for the exact low-DO volume calculated from the underlying cells.
 
 ## How local oxygen enters the 14-day calculation
 
@@ -44,13 +54,13 @@ time_hr,G0F_pct,G1F_pct,G2F_pct,Man5_pct,Other_pct
 
 ## Numerical checks and source data
 
-[study.js](docs/study.js) uses the original day-5 exports for geometry and regression checks only. The historical bulk fit is checked against 565 supplied points. [ambr.js](docs/ambr.js) reconstructs symmetric exchanges from adjacent velocities and wet areas. Source tests check oxygen balances against 20 Ambr snapshots. The published cases contain static geometry and flow information in `rows` and `pfr`, population histories in `culture.profile` and corresponding spatial data in `culture.frames`. `ChoCulture.at(caseData, index)` reconstructs a complete case at any saved time. The separate `ref` section holds calibration observations and regression data.
+[study.js](docs/study.js) uses the original day-5 exports for geometry and regression checks only. The historical bulk fit is checked against 565 supplied points. [ambr.js](docs/ambr.js) reconstructs symmetric exchanges from adjacent velocities and wet areas. Source tests check oxygen balances against 20 Ambr snapshots. The published cases contain static geometry and flow information in `rows` and `pfr`, population histories in `culture.profile` and corresponding spatial data in `culture.frames`. `ChoCulture.at(caseData, index)` reconstructs a complete case at any saved time. Pass that case and the dataset’s `ambrMap` to `ChoAmbrMap.display` to reproduce the interface. The separate `ref` section holds calibration observations and regression data.
 
 The numerical checks include all 1,017 published time points, residence-weighted growth, oxygen balances and consistency of spatial averages with the ODE states. They establish implementation consistency. Independent measurements would be needed to validate these reactor-specific predictions.
 
 ## Maintaining the published data
 
-The public site uses `docs/` on `main`. Raw CFD exports, absolute paths and full solver manifests stay outside the repository. Run the following commands from the checkout with the source project's `Final` folder available. The reader regression checks the full source archive separately from the nine displayed cases.
+The public site uses `docs/` on `main`. Raw CFD exports, absolute paths and full solver manifests stay outside the repository. Run the following commands from the checkout with the source project's `Final` folder available. To reproduce the Ambr outline, include the ASCII OpenFOAM fields `C`, `U` and `alpha.water` from `data/AMBR250/Case1/5/` inside `Final`. Only processed geometry and region membership are added to the public dataset. The reader regression checks the full source archive separately from the nine displayed cases.
 
 ```sh
 node tests/real-data.mjs /path/to/Final
@@ -59,7 +69,7 @@ node tests/loop.mjs /path/to/Final
 node tests/ambr.mjs /path/to/Final
 node tests/transport.mjs /path/to/Final
 node build.mjs --shared /path/to/Final
-node --test tests/{readers,kinetics,loop,exposure,ambr,transport,culture,shared}.mjs
+node --test tests/{readers,kinetics,loop,exposure,ambr,ambr-map,transport,culture,shared}.mjs
 ```
 
 Review `docs/data/manifest.json` and the processed dataset before publishing an update. The browser checks the SHA-256 digest of the uncompressed JSON before opening it. New simulations become visible after a reviewed build is pushed to the publishing branch. The optional [browser checks](tests/browser.mjs) accept a Playwright page opened at the preview or live URL.

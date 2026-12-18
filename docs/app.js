@@ -94,7 +94,7 @@
   function setTime(index) {
     const id = run?.id;
     sample = index;
-    db.cases = originalCases.map((c) => ChoCulture.at(c, sample));
+    db.cases = originalCases.map((c) => ChoAmbrMap.display(ChoCulture.at(c, sample), db.ambrMap));
     run = db.cases.find((c) => c.id === id);
     if (run) render();
   }
@@ -258,7 +258,9 @@
     view.innerHTML = `<div class="grid">
       ${card(
         "Compartment map",
-        `${rows.length} tank compartments, ${run.pfr ? "with an external loop" : "tank only"}. Select a region to inspect its values.`,
+        run.sourceRows
+          ? `${rows.length} tank compartments, with an external loop. Grouped by flow and position from ${run.sourceRows.length} grid cells.`
+          : `${rows.length} tank compartments, ${run.pfr ? "with an external loop" : "tank only"}. Select a region to inspect its values.`,
         '<div id="sections"></div><div class="picked" id="picked" aria-live="polite"></div>',
         variable("variable", compareFields, key),
       )}
@@ -301,10 +303,11 @@
     pick(rows.find((r) => r.id === focusId) || rows.reduce((a, b) => (a[key] <= b[key] ? a : b)));
     showSections($("sections"), run, key, { label: names[key][0], unit: names[key][1], onPick: pick });
     function zones() {
-      const z = stats(rows, "do", threshold);
-      const n = rows.filter((r) => r.do < threshold).length;
+      const cells = run.sourceRows ?? rows;
+      const z = stats(cells, "do", threshold);
+      const n = cells.filter((r) => r.do < threshold).length;
       $("below").innerHTML =
-        `<strong>${fmt(z.below)}%</strong> of tank volume &nbsp; (${n} of ${rows.length} compartments)`;
+        `<strong>${fmt(z.below)}%</strong> of tank volume &nbsp; (${n} of ${cells.length} ${run.sourceRows ? "grid cells" : "compartments"})`;
     }
     zones();
     $("limit").oninput = (e) => {
@@ -528,7 +531,9 @@
       ) +
       card(
         "Time by compartment",
-        "Each point sums all visits to one compartment.",
+        run.sourceRows
+          ? "Residence times use the 50 map compartments. Cell paths and DO values use the original grid."
+          : "Each point sums all visits to one compartment.",
         `<div id="dwell"></div><details class="gap"><summary>Show residence table</summary>
         ${table(
           ["Region", ...ids.map((id) => `Cell ${id} (s)`)],
@@ -594,7 +599,7 @@
         mean: s.mean,
         max: s.max,
         DO_cutoff_pct: threshold,
-        volume_below_pct: stats(c.rows, "do", threshold).below,
+        volume_below_pct: stats(c.sourceRows ?? c.rows, "do", threshold).below,
         residence_weighted_DO_pct: c.population.do,
         loop_outlet_DO_pct: c.pfr?.at(-1).do,
       };
@@ -603,7 +608,7 @@
     view.innerHTML =
       card(
         "Tank distributions at " + elapsed() + " h",
-        "Each curve shows the share of liquid at or below each value.",
+        "Each curve shows the share of liquid at or below each value across 50 tank compartments.",
         `<div id="contrast"></div><div class="basis"><strong>Difference in means</strong> ${label(run)} minus ${label(other)} is ${precise(Math.abs(delta) < 1e-10 ? 0 : delta)} ${k === "do" || k === "gas" ? "percentage points" : unit}. Each tank uses its own liquid volume and grid.</div>`,
         `<div class="flex">${select(
           "compareCase",
@@ -620,7 +625,7 @@
       ) +
       card(
         `Case summary · ${metricLabel(k)}`,
-        `Min, mean and max describe the tank. Low DO is the tank volume below ${threshold}%. Cell exposure includes the loop where present.`,
+        `Min, mean and max describe the mapped compartments. Low DO is the share of tank volume below ${threshold}% on the original grid. Cell exposure includes the loop where present.`,
         '<div class="scroll"><table><thead><tr><th>Reactor and case</th><th>Min</th><th>Mean</th><th>Max</th><th>Low DO (vol %)</th><th>Cell exposure DO (%)</th><th>Loop outlet DO (%)</th></tr></thead><tbody>' +
           summary
             .map(
@@ -820,15 +825,22 @@
     ].join("\r\n");
     download(`${run.id}-${day ? "" : elapsed() + "h-"}${kind}.csv`, csv + "\r\n", "text/csv;charset=utf-8");
   }
-  const zoneRows = () =>
-    run.rows.map((r) => ({
+  function zoneRows() {
+    const low = new Map();
+    for (const cell of run.sourceRows ?? run.rows) {
+      const id = run.regionById?.get(cell.id) ?? cell.id;
+      if (cell.do < threshold) low.set(id, (low.get(id) ?? 0) + cell.volume);
+    }
+    return run.rows.map((r) => ({
       ...r,
       culture_hour: elapsed(),
       DO_cutoff_pct: threshold,
       below_cutoff: r.do < threshold,
+      volume_below_cutoff_L: low.get(r.id) ?? 0,
     }));
+  }
   function exportsView() {
-    const { rows, grid, pfr, sensors, tracks, releases, profile, ...meta } = run;
+    const { rows, grid, pfr, sensors, tracks, releases, profile, sourceRows, regionById, ...meta } = run;
     const { visits, description } = ChoExposure.analyze(run, threshold);
     const tables = [
       ["compartments", "Tank compartments", zoneRows()],
@@ -842,6 +854,7 @@
       ...meta,
       units: Object.fromEntries(fields(rows).map((k) => [k, names[k][1]])),
       compartments: rows.length,
+      source_cell_count: sourceRows?.length,
       DO_cutoff_pct: threshold,
       summary: Object.fromEntries(
         fields(rows).map((k) => {
@@ -850,7 +863,7 @@
         }),
       ),
       liquid_volume_L: stats(rows).total,
-      volume_below_cutoff_pct: stats(rows, "do", threshold).below,
+      volume_below_cutoff_pct: stats(sourceRows ?? rows, "do", threshold).below,
       loop_outlet_DO_pct: pfr?.at(-1).do,
       cell_exposure: description,
       reference_sources: db.ref.sources,
@@ -901,17 +914,18 @@
         "Model and inputs",
         description,
         `<div class="gap">${table(
-            ["Parameter", "Value"],
-            Object.entries(run.settings)
-              .filter(([, v]) => v != null)
-              .map(([k, v]) => [paramLabels[k] ?? k, Number.isFinite(v) ? precise(v) : v]),
-          )}</div>
+          ["Parameter", "Value"],
+          Object.entries(run.settings)
+            .filter(([, v]) => v != null)
+            .map(([k, v]) => [paramLabels[k] ?? k, Number.isFinite(v) ? precise(v) : v]),
+        )}</div>
           <details class="gap"><summary>Source files and study references</summary>
-          ${sources([...run.source, ...db.ref.sources])}</details>`,
+          ${sources([...run.source, ...db.ref.sources])}</details>
+          ${sourceRows ? `<button class="gap" id="sourceCsv">${dlIcon}Original grid CSV (${sourceRows.length} cells)</button>` : ""}`,
       ) +
       card(
         "Tank statistics",
-        "Means are weighted by liquid volume.",
+        "Statistics use the 50 mapped compartments. Means are weighted by liquid volume.",
         table(
           ["Variable", "Min", "Mean", "Max"],
           Object.entries(metadata.summary).map(([k, s]) => [
@@ -922,6 +936,19 @@
           ]),
         ),
       );
+    if (sourceRows)
+      $("sourceCsv").onclick = () =>
+        downloadRows(
+          "source-cells",
+          sourceRows.map(({ id, ...values }) => ({
+            source_compartment_id: id,
+            id: regionById.get(id),
+            ...values,
+            culture_hour: elapsed(),
+            DO_cutoff_pct: threshold,
+            below_cutoff: values.do < threshold,
+          })),
+        );
     $("metadata").onclick = () =>
       download(run.id + "-" + elapsed() + "h.json", JSON.stringify(metadata, null, 2), "application/json");
     for (const button of view.querySelectorAll("[data-save]"))
@@ -945,7 +972,10 @@
     );
     ChoKinetics.configure(result.ref);
     originalCases = result.cases;
-    db = { ref: result.ref, warnings: result.warnings };
+    // Older portable builds contain only the coarse Ambr grid.
+    const ambr = result.cases.find((c) => c.reactor === "Ambr 250");
+    const ambrMap = result.ambrMap ?? { ...ChoAmbrMap.partition(ambr.rows, ambr.grid), sources: [] };
+    db = { ref: result.ref, warnings: result.warnings, ambrMap };
     run = null;
     setTime(112);
     assay = null;
@@ -998,7 +1028,7 @@
   }
 
   async function fetchShared() {
-    const index = await fetch("./data/manifest.json?study=2", { cache: "no-cache" });
+    const index = await fetch("./data/manifest.json?study=2&map=1", { cache: "no-cache" });
     check(index.ok, "The results index could not be loaded.");
     const info = await index.json();
     check(
