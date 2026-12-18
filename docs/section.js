@@ -4,7 +4,7 @@
   const navy = "#152f40",
     muted = "#557080",
     gridline = "#e3ebee";
-  const ramp = ["#372477", "#2b55a6", "#127eb1", "#079f9f", "#46bf85", "#a1d95e", "#ffe252"];
+  const ramp = ["#192e54", "#225581", "#247d9b", "#3f9f9d", "#85bd99", "#c9d88f", "#ffdf72"];
   const channels = ramp.map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
   function color(t) {
     const index = t * (channels.length - 1),
@@ -13,6 +13,7 @@
       "rgb(" + channels[i].map((c, j) => Math.round(c + (channels[i + 1][j] - c) * (index - i))).join(",") + ")"
     );
   }
+  window.ChoScale = color;
   function el(parent, tag, style, text) {
     const node = document.createElement(tag);
     Object.assign(node.style, style);
@@ -102,10 +103,10 @@
         gap: "2px 6px",
         margin: "0 4px 3px",
       });
-      el(header, "span", { fontWeight: "650", fontSize: "13px" }, title);
+      el(header, "span", { fontWeight: "600", fontSize: "13px" }, title);
       const position = el(header, "span", { color: muted, fontSize: "11px" });
       const box = el(panel, "div", { position: "relative" });
-      const height = 239;
+      const height = 284;
       const canvas = el(box, "canvas", {
         display: "block",
         width: "100%",
@@ -173,7 +174,7 @@
           normal + " depth",
         );
         const slider = el(control, "input", {
-          accentColor: "#007e78",
+          accentColor: "#485968",
           minWidth: "0",
           flex: "1",
           height: "17px",
@@ -379,8 +380,8 @@
       if (!grid) paint();
     }
 
-    section("Vertical · XZ", 2, 1);
-    section("Plan · XY", 1, 2);
+    section("Elevation (XZ)", 2, 1);
+    section("Plan (XY)", 1, 2);
     const legend = el(root, "div", { maxWidth: "510px", margin: "9px auto 0", padding: "0 8px" });
     el(
       legend,
@@ -390,7 +391,7 @@
     );
     el(legend, "div", {
       height: "8px",
-      borderRadius: "3px",
+      borderRadius: "0",
       background: span ? "linear-gradient(90deg," + ramp.join(",") + ")" : color(0.5),
       printColorAdjust: "exact",
     });
