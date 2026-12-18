@@ -87,21 +87,25 @@
   // Per-hour local reaction rates before transport, feed and loop exposure.
   // Populations are in millions/mL, DO in % air saturation, chemicals in g/L.
   function rates(state) {
+    return reactions(state, oxygenFactor(state.do));
+  }
+
+  function oxygenFactor(dot) {
+    const o = (op.oxygen_saturation_g_L * Math.max(0, dot)) / 100;
+    return o / (p.K_o2 + o);
+  }
+
+  function reactions(state, monod) {
     const xp = Math.max(0, state.producer);
     const xc = Math.max(0, state.consumer);
     const xi = Math.max(0, state.inhibited);
     const x = xp + xc + xi;
-    const o = (op.oxygen_saturation_g_L * Math.max(0, state.do)) / 100;
     const g = Math.max(0, state.glucose);
     const l = Math.max(0, state.lactate);
     const q = Math.max(0, state.glutamine);
 
     const gross =
-      p.u_max *
-      (g / (p.K_glc + g)) *
-      (s.K_lac_g2_L2 / (s.K_lac_g2_L2 + l * l)) *
-      (o / (p.K_o2 + o)) *
-      (q / (p.K_gln + q));
+      p.u_max * (g / (p.K_glc + g)) * (s.K_lac_g2_L2 / (s.K_lac_g2_L2 + l * l)) * monod * (q / (p.K_gln + q));
     const net = gross - p.kd;
     const sl = l / (s.K_L_g_L + l);
     const si = x > 0 ? Math.max(0, Math.min(1, 1 - (s.alpha_I * xi) / x)) : 1;
@@ -187,22 +191,99 @@
     };
   }
 
+  // The culture states are shared across compartments. With those states held
+  // fixed every local reaction is affine in O/(K_o2+O). Averaging that term
+  // before evaluating reactions is equivalent to weighting each local rate.
+  function localExposure(field, tau) {
+    const dots = field?.do;
+    const weights = field?.weights;
+    const n = dots?.length;
+    const firstLoop = field?.loopStart ?? n;
+    if (
+      !n ||
+      n !== weights?.length ||
+      !Number.isInteger(firstLoop) ||
+      firstLoop < 1 ||
+      (tau ? firstLoop >= n : firstLoop !== n)
+    ) {
+      throw Error("Expected matching oxygen and residence arrays, with tank entries before the loop.");
+    }
+    let total = 0,
+      mean = 0,
+      monod = 0,
+      stressSum = 0,
+      loopStress = 0,
+      loopWeight = 0;
+    for (let i = 0; i < n; i++) {
+      const dot = dots[i],
+        w = weights[i];
+      if (!Number.isFinite(dot) || dot < 0 || !Number.isFinite(w) || w < 0) {
+        throw Error("Invalid local oxygen or residence weight at index " + i + ".");
+      }
+      const burden = w * stress(dot);
+      total += w;
+      mean += w * dot;
+      monod += w * oxygenFactor(dot);
+      stressSum += burden;
+      if (i >= firstLoop) {
+        loopWeight += w;
+        loopStress += burden;
+      }
+    }
+    if (!Number.isFinite(total) || !Number.isFinite(mean) || total <= loopWeight || (tau && !loopWeight)) {
+      throw Error("Missing tank or loop residence.");
+    }
+    return {
+      do: mean / total,
+      monod: monod / total,
+      // Stress accumulates during actual residence in *all* zones. A pass
+      // (and its inhibition hazard) exists only in reactors with a loop.
+      stressFraction: stressSum / total,
+      loopFraction: loopWeight / total,
+      dose: tau ? (tau * loopStress) / loopWeight : 0,
+    };
+  }
+
   const logistic = (v) => 1 / (1 + Math.exp(-Math.max(-60, Math.min(60, v))));
-  function integrate(condition, tau) {
-    const doseAt = passDose(tau);
+  function integrate(condition, tau, exposureAt, stepHours) {
+    const sampleStride = sampleHours / stepHours;
+    if (!(stepHours > 0) || !Number.isSafeInteger(sampleStride) || sampleStride < 1) {
+      throw Error("The positive integration step must divide the three-hour reporting interval.");
+    }
     const residenceFactor = logistic((tau - s.tau50_s) / s.w_tau_s);
-    // Oxygen is fixed by dO/dt = 0. Advance the other nine states by RK4.
-    function derivative(h, y) {
-      const [producer, consumer, inhibited, glucose, lactate, glutamine, titer, ammonia, memory] = y;
-      const rate = rates({ do: setpoint, producer, consumer, inhibited, glucose, lactate, glutamine });
+    const output = [];
+
+    // Local oxygen is algebraic. Recompute it at each intermediate RK4 state,
+    // not just when writing a result. The other nine states are differential.
+    function derivative(h, y, save = false) {
+      const [producer, consumer, inhibited, glucose, lactate, glutamine, titer, ammonia, memory_s] = y;
+      const state = {
+        condition,
+        time: h / 24,
+        vcd: producer + consumer + inhibited,
+        glucose,
+        lactate,
+        glutamine,
+        titer,
+        ammonia,
+        producer,
+        consumer,
+        inhibited,
+        memory_s,
+      };
       const volume = op.initial_total_volume_L + op.feed_rate_L_h * h;
+      const field = exposureAt(h, state, volume);
+      const rate = reactions(state, field.monod);
+      if (save) {
+        output.push({ ...state, do: field.do, dose_s: field.dose, growth_h: rate.gross, net_h: rate.net });
+      }
       const dilution = op.feed_rate_L_h / volume;
       const feed = feedAt(h / 24);
-      const passes = tau ? (op.pfr_volume_L * 3600) / (tau * volume) : 0;
-      const dose = doseAt(h / 24);
-      const activation = -Math.expm1(-dose / s.D_act_s);
-      const recall = logistic((memory - s.M50_s) / s.w_M_s);
-      const hazard = (passes * s.k_I_max_h * residenceFactor * activation * recall * tau) / 3600;
+      const activation = -Math.expm1(-field.dose / s.D_act_s);
+      const recall = logistic((memory_s - s.M50_s) / s.w_M_s);
+      // Passes per hour multiplied by tau/3600 equals the fraction of time
+      // spent in the loop. In a tank-only system this fraction is zero.
+      const hazard = field.loopFraction * s.k_I_max_h * residenceFactor * activation * recall;
       return [
         rate.producer - (dilution + hazard) * producer,
         rate.consumer - (dilution + hazard) * consumer,
@@ -212,58 +293,65 @@
         rate.glutamine + dilution * (feed.glutamine - glutamine),
         rate.titer - dilution * titer,
         rate.ammonia - dilution * ammonia,
-        passes * dose - memory / s.tau_M_h,
+        3600 * field.stressFraction - memory_s / s.tau_M_h,
       ];
     }
 
     let y = model.initial_state.slice(1).map((v, i) => (i < 3 ? v / 1e9 : v));
     const advance = (k, dt) => y.map((v, i) => v + dt * k[i]);
-    const output = [];
-    for (let h = 0; h <= days * 24; h += step) {
-      if (h % sampleHours === 0) {
-        const [producer, consumer, inhibited, glucose, lactate, glutamine, titer, ammonia, memory_s] = y;
-        output.push({
-          condition,
-          time: h / 24,
-          do: setpoint,
-          vcd: producer + consumer + inhibited,
-          glucose,
-          lactate,
-          glutamine,
-          titer,
-          ammonia,
-          producer,
-          consumer,
-          inhibited,
-          memory_s,
-          dose_s: doseAt(h / 24),
-        });
-      }
-      if (h === days * 24) break;
-      const a = derivative(h, y);
-      const b = derivative(h + step / 2, advance(a, step / 2));
-      const c = derivative(h + step / 2, advance(b, step / 2));
-      const d = derivative(h + step, advance(c, step));
-      y = y.map((v, i) => v + (step * (a[i] + 2 * b[i] + 2 * c[i] + d[i])) / 6);
-      if (y.some((v, i) => !Number.isFinite(v) || ((i < 6 || i === 8) && v < -1e-10))) {
-        throw Error("Culture trajectory left its physical domain at " + (h + step) + " hours.");
+    const steps = ((days * 24) / sampleHours) * sampleStride;
+    for (let i = 0; i <= steps; i++) {
+      const h = i * stepHours;
+      const a = derivative(h, y, i % sampleStride === 0);
+      if (i === steps) break;
+      const b = derivative(h + stepHours / 2, advance(a, stepHours / 2));
+      const c = derivative(h + stepHours / 2, advance(b, stepHours / 2));
+      const d = derivative(h + stepHours, advance(c, stepHours));
+      y = y.map((v, j) => v + (stepHours * (a[j] + 2 * b[j] + 2 * c[j] + d[j])) / 6);
+      if (y.some((v, j) => !Number.isFinite(v) || ((j < 6 || j === 8) && v < -1e-10))) {
+        throw Error("Culture trajectory left its physical domain at " + (h + stepHours) + " hours.");
       }
     }
     return output;
   }
 
+  function residence(condition) {
+    const loop = /^tau_(70|80|90|120)_s$/.exec(condition);
+    if (!loop && condition !== "pfr_ref" && condition !== "xcellerex") {
+      throw Error("Unknown CHO culture condition: " + condition);
+    }
+    return loop ? Number(loop[1]) : 0;
+  }
+
+  // fieldAt(hours, state) supplies local DO in % air saturation, residence
+  // weights, and the first loop index (omit for tanks). No inlet duplicate.
+  // Different reactors can share a condition, so never cache by condition here.
+  function dynamic(condition, fieldAt, { stepHours = step } = {}) {
+    const tau = residence(condition);
+    return integrate(condition, tau, (h, state) => localExposure(fieldAt(h, state), tau), stepHours);
+  }
+
+  // Separate replay of the original 40% setpoint / Figure 2 reference, for
+  // numerical regression against the saved fitted trajectories only.
   function profile(condition) {
     if (!profiles.has(condition)) {
-      // Xcellerex has no external loop. Its shared bulk reference has zero
-      // pass dose and the same normalized fed-batch dilution as the bypass.
-      const loop = /^tau_(70|80|90|120)_s$/.exec(condition);
-      if (!loop && condition !== "pfr_ref" && condition !== "xcellerex") {
-        throw Error("Unknown CHO culture condition: " + condition);
-      }
-      profiles.set(condition, integrate(condition, loop ? Number(loop[1]) : 0));
+      const tau = residence(condition);
+      const doseAt = passDose(tau);
+      const reference = (h, state, volume) => {
+        const loopFraction = tau ? op.pfr_volume_L / volume : 0;
+        const dose = doseAt(h / 24);
+        return {
+          do: setpoint,
+          monod: oxygenFactor(setpoint),
+          loopFraction,
+          dose,
+          stressFraction: tau ? (loopFraction * dose) / tau : 0,
+        };
+      };
+      profiles.set(condition, integrate(condition, tau, reference, step));
     }
     return profiles.get(condition);
   }
 
-  window.ChoKinetics = { configure, model, rates, feedAt, profile };
+  window.ChoKinetics = { configure, model, rates, feedAt, profile, dynamic };
 })();

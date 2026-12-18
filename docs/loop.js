@@ -339,5 +339,5 @@
       };
     });
   }
-  window.ChoLoop = { variants, network, tank, tankDilution, verifyInputs };
+  window.ChoLoop = { variants, network, tank, tankDilution, verifyInputs, factor };
 })();

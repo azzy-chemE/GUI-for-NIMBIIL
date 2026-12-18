@@ -14,14 +14,22 @@ test("exposure uses elapsed time, a strict cutoff and distinct tank and loop IDs
     reactor: "Ambr 250",
     rows: [{ id: 1, do: 10, x: 1, y: 2, z: 3 }],
     pfr: [{ do: 10 }, { do: 2 }],
-    tracks: [[1, 1, 3], [1, -1, 4]],
+    tracks: [
+      [1, 1, 3],
+      [1, -1, 4],
+    ],
   };
   const { visits, summary } = analyze(run);
   assert.equal(visits[0].x, 1);
   assert.equal(visits[1].x, null);
   assert.equal(visits[1].pfr_axial_fraction, 0.5);
   assert.deepEqual(summary[0], { cell: 1, visits: 2, total: 4, str: 3, pfr: 1, mean: 8, min: 2, below: 1 });
-  for (const track of [[1, 2, 5], [1, -2, 5], [1, 1, 4], [1, 1, 121]]) {
+  for (const track of [
+    [1, 2, 5],
+    [1, -2, 5],
+    [1, 1, 4],
+    [1, 1, 121],
+  ]) {
     assert.throws(() => analyze({ ...run, tracks: [...run.tracks, track] }));
   }
 });
@@ -51,16 +59,23 @@ test("Ambr paths stop at first exit or 120 s and reject missing segments or mism
   async function read(source) {
     const files = new Map([["particle_visits.csv", { text: async () => source }]]);
     const run = {
-      reactor: "Ambr 250", source: [],
+      reactor: "Ambr 250",
+      source: [],
       rows: [{ id: 1, ...state, do: 40 }],
-      pfr: [{ ...state, do: 40 }, { ...state, do: 30 }],
+      pfr: [
+        { ...state, do: 40 },
+        { ...state, do: 30 },
+      ],
       passes: [{ cell: 1, status: "completed", elapsed: 80, dwell: 20 }],
     };
     await attach(files, run, "");
     return analyze(prepare(run));
   }
   const { summary } = await read(text);
-  assert.deepEqual(summary.map((s) => s.total), [100, 120, 120]);
+  assert.deepEqual(
+    summary.map((s) => s.total),
+    [100, 120, 120],
+  );
   await assert.rejects(read(text.replace("80,100", "85,100")));
   await assert.rejects(read(text.replace("100,30", "100,12")));
   await assert.rejects(read(text.replace("121,40", "90,40")));
@@ -69,9 +84,13 @@ test("Ambr paths stop at first exit or 120 s and reject missing segments or mism
 if (process.argv[2]) {
   test("the UniVessel 80 s projection recovers each reference path and coordinate", async () => {
     const root = process.argv[2];
-    const { cases, warnings } = await importResults(root, { study: true });
+    const { cases: sources, warnings } = await importResults(root, { study: true });
+    const cases = sources.map((c) => ChoCulture.at(c, 112));
     assert.deepEqual(warnings, []);
-    const ref = join(root, "outputs/univessel/day_5/n_50_cfd_fields/tau_80_s/ode_day5/day5_cell_metabolite_exposure_120s.csv");
+    const ref = join(
+      root,
+      "outputs/univessel/day_5/n_50_cfd_fields/tau_80_s/ode_day5/day5_cell_metabolite_exposure_120s.csv",
+    );
     const expected = ChoData.parseCSV(await readFile(ref, "utf8"));
     const run = cases.find((c) => c.reactor === "UniVessel" && c.condition === "tau_80_s");
     const { visits } = analyze(run);
@@ -95,7 +114,11 @@ if (process.argv[2]) {
         assert(s.min <= s.mean && s.total <= 120);
         if (c.reactor !== "Ambr 250") assert.equal(s.total, 120);
       }
-      assert(visits.every((v) => v.do === (v.region === "STR" ? c.rows.find((r) => r.id === v.id) : c.pfr[v.id]).do));
+      assert(
+        visits.every(
+          (v) => v.do === (v.region === "STR" ? c.rows.find((r) => r.id === v.id) : c.pfr[v.id]).do,
+        ),
+      );
     }
   });
 }

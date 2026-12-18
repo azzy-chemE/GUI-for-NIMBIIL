@@ -31,7 +31,7 @@ test("published snapshot matches the index and supports all analysis views", asy
     assert.equal(cases.filter((c) => c.reactor === name).length, count);
   }
   assert(cases.every((c) => c.grid?.cells?.length && c.rows.length));
-  assert.equal(study, 1);
+  assert.equal(study, 2);
   assert.deepEqual(manifest.reactors, { UniVessel: 4, "Ambr 250": 4, "Xcellerex 2000": 1 });
   for (const reactor of ["UniVessel", "Ambr 250"]) {
     const loops = cases.filter((c) => c.reactor === reactor);
@@ -44,9 +44,12 @@ test("published snapshot matches the index and supports all analysis views", asy
   assert.equal(xdr.family, "38 s");
   assert(!xdr.pfr && !xdr.history);
   ChoKinetics.configure(ref);
-  for (const c of cases) {
-    const profiles = ChoKinetics.profile(c.condition);
-    assert.equal(profiles.length, 113);
+  for (const source of cases) {
+    assert(!("day" in source));
+    assert(source.rows.every((r) => !("do" in r) && !("vcd" in r)));
+    const c = ChoCulture.at(source, 112);
+    assert.equal(c.day, 14);
+    assert.equal(c.profile.length, 113);
     const { summary, visits } = ChoExposure.analyze(c);
     assert.equal(summary.length, 3);
     assert(visits.length > 0);
@@ -68,7 +71,7 @@ test("published snapshot matches the index and supports all analysis views", asy
         ].every((k) => Number.isFinite(r[k])),
       ),
     );
-    assert(Math.abs(ChoData.stats(c.rows, "vcd").mean - profiles.find((r) => r.time === 5).vcd) < 1e-5);
+    assert(Math.abs(ChoData.stats(c.rows, "do").mean - c.population.tank_DO_pct) < 1e-8);
   }
   assert(ref.profiles.length && ref.observations.length && ref.calibration.length);
   assert(cases.flatMap((c) => c.source).every((p) => p.startsWith("outputs/") && !p.includes("..")));

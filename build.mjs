@@ -16,6 +16,9 @@ await import("./docs/oxygen.js");
 await import("./docs/kinetics.js");
 await import("./docs/loop.js");
 await import("./docs/exposure.js");
+await import("./docs/ambr.js");
+await import("./docs/transport.js");
+await import("./docs/culture.js");
 await import("./docs/study.js");
 
 export async function importResults(folder, { study = false } = {}) {

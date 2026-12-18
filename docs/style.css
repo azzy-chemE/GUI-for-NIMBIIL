@@ -225,6 +225,55 @@ button.primary:hover {
 .setup button:hover:not([aria-pressed="true"]) {
   background: #e5e9eb;
 }
+.timebar {
+  width: var(--page);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 14px;
+}
+.timebar label {
+  color: #445663;
+  font-size: 14px;
+  margin-right: 4px;
+}
+.timebar input {
+  flex: 1;
+  accent-color: var(--blue);
+  cursor: pointer;
+  height: 26px;
+}
+.timebar button {
+  min-height: 28px;
+  width: 30px;
+  padding: 0 5px;
+  font-size: 17px;
+}
+.timebar output {
+  min-width: 142px;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 550;
+}
+@media (max-width: 600px) {
+  .timebar {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) 30px;
+    gap: 4px 8px;
+    padding-bottom: 10px;
+  }
+  .timebar label {
+    grid-column: 1/3;
+    grid-row: 1;
+  }
+  .timebar output {
+    grid-column: 2/4;
+    grid-row: 1;
+    justify-self: end;
+    font-size: 14px;
+  }
+}
 #tabs {
   display: flex;
   gap: clamp(18px, 2.5vw, 38px);

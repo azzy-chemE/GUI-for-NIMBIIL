@@ -55,10 +55,20 @@ export async function checkDashboard(page) {
       );
       assert.equal(await page.locator("#sections canvas").count(), 2);
       await record("variable");
+      const slider = byId("sample");
+      assert.equal(await slider.inputValue(), "112");
+      await slider.press("Home");
+      assert.equal(await byId("clock").innerText(), "0 h · 0 d");
+      assert.match(await page.locator(".stats").innerText(), /0\.09 /);
+      await press("Next 3 hours");
+      assert.equal(await slider.inputValue(), "1");
+      await press("Previous 3 hours");
+      await slider.press("End");
+      assert.equal(await byId("clock").innerText(), "336 h · 14 d");
       await assertLayout(name);
       if (t) {
         const outlet = Number(
-          (await page.locator(".stats").innerText()).match(/Loop outlet DO\s*([\d.]+)/)?.[1],
+          (await page.locator(".stats").innerText()).match(/Loop outlet DO\s*([\d.e+-]+)/)?.[1],
         );
         assert(outlet > 0 && outlet < prev, "Expected falling outlet DO at longer residence");
         prev = outlet;
@@ -72,6 +82,15 @@ export async function checkDashboard(page) {
       assert.equal((await choices("cell")).length, 4);
       await show("Compare");
       await record("compareKey");
+      await record("trendKey");
+      await choose("trendKey", "do");
+      assert.match(await byId("trends").innerText(), /Cell exposure DO/);
+      if (name === "UniVessel" && t === 80)
+        assert.match(await page.locator("tr.selected").innerText(), /36\.86\s+1\.47/);
+      assert(await page.locator("#trends svg[role=group]").isVisible());
+      await byId("sample").press("ArrowLeft");
+      assert.match(await byId("trendReadout").innerText(), /333 h/);
+      await byId("sample").press("End");
       assert.equal((await choices("compareCase")).length, 8);
       await show("Glycosylation");
       assert(await byId("template").isVisible());
@@ -82,10 +101,15 @@ export async function checkDashboard(page) {
     }
     const meta = JSON.parse(await download("#metadata"));
     assert.equal(meta.reactor, name);
-    assert.equal(meta.bulk_model.operation.oxygen_mode, "paper-setpoint");
+    assert.equal(meta.bulk_model.operation.oxygen_mode, "local-compartment-residence");
+    assert.equal(meta.culture_hour, 336);
     const traces = await download('[data-save="kinetics"]');
     assert.equal(traces.trim().split("\n").length, 114);
     assert(!traces.includes("undefined"));
+    assert.match(traces, /residence_weighted_DO_pct/);
+    assert.match(traces, /specific_growth_per_h/);
+    await show("Compare");
+    assert.equal((await download("#trendCSV")).trim().split("\n").length, 227);
     await show("Overview");
     const rows = await download("#csv");
     assert.equal(rows.trim().split("\n").length, meta.compartments + 1);
@@ -96,6 +120,9 @@ export async function checkDashboard(page) {
     await choose("visitKey", "glucose");
     const visits = await download("#visitsCsv");
     assert.match(visits, /glucose_g_L/);
+    assert.match(visits, /specific_growth_per_h/);
+    assert.match(visits, /culture_hour/);
+    assert(await page.locator("#cultureExposure svg[role=group]").isVisible());
     assert(
       visits
         .trim()
@@ -105,10 +132,14 @@ export async function checkDashboard(page) {
     );
     await choose("cell", "all");
     await show("Cell kinetics");
+    await byId("sample").press("Home");
+    assert.match(await byId("view").innerText(), /Culture at 0 h/);
+    await byId("sample").press("End");
     await choose("kineticKey", "glucose");
     await choose("units", "scaled");
     await choose("kineticKey", "vcd");
     await show("Overview");
+    await choose("variable", "growth_h");
     await choose("variable", "titer");
     await choose("variable", "do");
     await byId("limit").fill("10");

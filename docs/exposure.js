@@ -10,16 +10,20 @@
   // Ambr exports stop on first exit from the loop. Do not extrapolate a short trace.
   async function attach(files, run, dir) {
     const file = dir + "particle_visits.csv";
-    const ends = new Map(), tracks = [];
+    const ends = new Map(),
+      tracks = [];
     for (const row of await csv(files, file)) {
       const cell = num(row.particle_id);
       if (cell > 3 || ends.get(cell) === horizon) continue;
       const tank = row.region === "STR";
       const id = num(tank ? row.compartment_id : row.PFR_stage);
       const state = tank ? run.rows[id - 1] : run.pfr[id];
-      const start = num(row.start_s), end = num(row.end_s);
+      const start = num(row.start_s),
+        end = num(row.end_s);
       check(
-        (tank || row.region === "PFR") && id > 0 && state &&
+        (tank || row.region === "PFR") &&
+          id > 0 &&
+          state &&
           num(row.compartment_index) === (tank ? id : run.rows.length + id) - 1 &&
           close(num(row.DO_percent), state.do),
         "Particle visit differs from the saved compartment field",
@@ -41,10 +45,14 @@
   // Final/univessel_cell_tracks.mjs. Rebuild jump rates when the pump flow changes.
   function uniTracks(run, network) {
     const { track_seed, release_y_index, circulation_L_min, PFR_volume_L } = run.settings;
-    const count = run.rows.length, stages = run.pfr.length - 1;
+    const count = run.rows.length,
+      stages = run.pfr.length - 1;
     const pump = circulation_L_min / 60;
     check(
-      Number.isSafeInteger(track_seed) && count === 50 && stages > 0 && pump > 0 &&
+      Number.isSafeInteger(track_seed) &&
+        count === 50 &&
+        stages > 0 &&
+        pump > 0 &&
         close(PFR_volume_L / pump, run.pfr.at(-1).time),
       "Check particle seed and loop geometry",
     );
@@ -63,16 +71,24 @@
     for (const [id, out] of rates) {
       const volume = id <= count ? run.rows[id - 1].volume : PFR_volume_L / stages;
       let rate = 0;
-      const destinations = [...out].sort(([a], [b]) => a - b).map(([to, q]) => {
-        rate += q / volume;
-        return { to, cumulative: rate };
-      });
+      const destinations = [...out]
+        .sort(([a], [b]) => a - b)
+        .map(([to, q]) => {
+          rate += q / volume;
+          return { to, cumulative: rate };
+        });
       check(rate > 0 && Number.isFinite(rate), "Unreachable particle destination");
-      if (id <= count) check(close(1 / rate, run.rows[id - 1].residence), "Particle exit rate disagrees with flow");
+      if (id <= count)
+        check(close(1 / rate, run.rows[id - 1].residence), "Particle exit rate disagrees with flow");
       nodes.set(id, { rate, destinations });
     }
     const { cells, origin, step } = run.grid;
-    const sites = [[4, 7], [13, 7], [7, 15], [4, 23]];
+    const sites = [
+      [4, 7],
+      [13, 7],
+      [7, 15],
+      [4, 23],
+    ];
     let seed = track_seed >>> 0;
     function uniform() {
       seed = (seed + 0x6d2b79f5) >>> 0;
@@ -85,7 +101,8 @@
     // Simulate cell 3 to advance the shared RNG. Publish the same cells (1, 2, 4)
     // that reached the loop in the original 80 s reference, even if their routes change.
     for (const [index, [x, z]] of sites.entries()) {
-      const cell = index + 1, site = [x - 1, release_y_index - 1, z - 1];
+      const cell = index + 1,
+        site = [x - 1, release_y_index - 1, z - 1];
       let id = cells.find((v) => site.every((a, i) => a === v[i]))?.[3];
       check(nodes.has(id), "Unknown release location");
       if (cell !== 3) run.releases[cell] = site.map((a, i) => origin[i] + (a + 0.5) * step[i]);
@@ -105,8 +122,10 @@
   }
 
   const descriptions = {
-    "UniVessel": "Simulated for 120 s at the selected flow. The same three release sites were used for every setting. Cells 1, 2 and 4 entered the loop in the 80 s reference.",
-    "Ambr 250": "First three saved particle paths. Each ends after 120 s or at its first loop exit, whichever comes first.",
+    UniVessel:
+      "Simulated for 120 s at the selected flow. The same three release sites were used for every setting. Cells 1, 2 and 4 entered the loop in the 80 s reference.",
+    "Ambr 250":
+      "First three saved particle paths. Each ends after 120 s or at its first loop exit, whichever comes first.",
     "Xcellerex 2000": "Three saved 120 s paths through the 38 s CFD flow field.",
   };
 
@@ -121,10 +140,14 @@
       });
     }
     const { summary, visits } = analyze(run);
-    check(summary.length === 3 && summary.every((s) => s.total === horizon || run.reactor === "Ambr 250"),
-      "Incomplete cell histories");
-    check(visits.every((v) => fields.every((key) => Number.isFinite(v[key]))),
-      "Missing cell exposure concentrations");
+    check(
+      summary.length === 3 && summary.every((s) => s.total === horizon || run.reactor === "Ambr 250"),
+      "Incomplete cell histories",
+    );
+    check(
+      visits.every((v) => fields.every((key) => Number.isFinite(v[key]))),
+      "Missing cell exposure concentrations",
+    );
     delete run.visits;
     return run;
   }
@@ -134,24 +157,49 @@
     const tank = new Map(run.rows.map((r) => [r.id, r]));
     const byCell = new Map();
     const visits = run.tracks.map(([cell, code, end]) => {
-      const id = Math.abs(code), str = code >= 0;
+      const id = Math.abs(code),
+        str = code >= 0;
       const state = str ? tank.get(id) : run.pfr?.[id];
-      const s = byCell.get(cell) ??
-        { cell, visits: 0, total: 0, str: 0, pfr: 0, mean: 0, min: Infinity, below: 0 };
-      const start = s.total, dt = end - start;
+      const s = byCell.get(cell) ?? {
+        cell,
+        visits: 0,
+        total: 0,
+        str: 0,
+        pfr: 0,
+        mean: 0,
+        min: Infinity,
+        below: 0,
+      };
+      const start = s.total,
+        dt = end - start;
       check(
-        state && Number.isSafeInteger(cell) && cell > 0 && Number.isSafeInteger(code) &&
-          Number.isFinite(end) && dt > 0 && end <= horizon && Number.isFinite(state.do),
+        state &&
+          Number.isSafeInteger(cell) &&
+          cell > 0 &&
+          Number.isSafeInteger(code) &&
+          Number.isFinite(end) &&
+          dt > 0 &&
+          end <= horizon &&
+          Number.isFinite(state.do),
         "Unknown compartment or invalid visit",
       );
       const release = start === 0 && run.releases?.[cell];
       const [x, y, z] = release || (str ? [state.x, state.y, state.z] : [null, null, null]);
       const row = {
-        cell, id, region: str ? "STR" : "PFR", start, end, x, y, z,
+        cell,
+        id,
+        region: str ? "STR" : "PFR",
+        start,
+        end,
+        x,
+        y,
+        z,
         position_basis: release ? "release_grid_center" : str ? "compartment_centroid" : "pfr_stage_midpoint",
         pfr_axial_fraction: str ? null : (id - 0.5) / (run.pfr.length - 1),
       };
       for (const key of fields) if (Number.isFinite(state[key])) row[key] = state[key];
+      if (Number.isFinite(state.growth_h))
+        Object.assign(row, { growth_h: state.growth_h, net_h: state.net_h });
       s.visits++;
       s.total = end;
       s[str ? "str" : "pfr"] += dt;
@@ -162,7 +210,9 @@
       return row;
     });
     const summary = [...byCell.values()].map((s) => ({ ...s, mean: s.mean / s.total }));
-    const description = descriptions[run.reactor] + " Traces sample the selected case’s fixed concentrations.";
+    const description =
+      descriptions[run.reactor] +
+      " The same short reference paths sample the updated fields at the selected culture time. They illustrate local conditions and do not define population weights.";
     return { visits, summary, description };
   }
 

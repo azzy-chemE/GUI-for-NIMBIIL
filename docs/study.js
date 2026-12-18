@@ -46,6 +46,46 @@
     };
   }
 
+  // Publish the static flow geometry and the evolving culture separately.
+  // No saved concentration, culture time or legacy case ID can stand in
+  // for a missing field. Reference volume normalizes the exchange rates.
+  function spatialCase(c) {
+    const { reactor, family, condition, label, grid, tracks, releases, source, culture } = c;
+    const { gas_driver_mg_L, fresh_feed_L_h, ...settings } = c.settings;
+    if (c.pfr) settings.fresh_feed_L_h = fresh_feed_L_h;
+    const rows = c.rows.map(({ id, volume, x, y, z, kla, gas, speed, ux, uy, uz, residence }) => ({
+      id,
+      volume,
+      x,
+      y,
+      z,
+      kla,
+      gas,
+      speed,
+      ux,
+      uy,
+      uz,
+      residence,
+    }));
+    const pfr = c.pfr?.map(({ time, fraction }) => ({ time, fraction }));
+    const id = reactor.toLowerCase().replaceAll(" ", "-") + "-" + (pfr ? condition : "tank");
+    return {
+      id,
+      reactor,
+      family,
+      condition,
+      label,
+      grid,
+      tracks,
+      releases,
+      source,
+      settings,
+      rows,
+      pfr,
+      culture,
+    };
+  }
+
   async function prepare(files, data) {
     check(data.cases.length, "The source project contains no reactor results.");
     ChoKinetics.configure(data.ref);
@@ -82,16 +122,14 @@
         c.label = seconds + " s loop";
         check(c.pfr?.length && Math.abs(c.pfr.at(-1).time - seconds) < 1e-6, "Invalid residence time.");
       }
-      c.basis = c.reactor === "Ambr 250" ? "Saved spatial model" : "Calculated spatial model";
-      // Avoid attaching 80 s pass statistics or command lines to other loop lengths.
-      delete c.passes;
-      delete c.command;
       c.source = c.source.filter((p) => !p.endsWith("/particle_passes.csv"));
       ChoExposure.prepare(c, net);
-      const analysis = ChoExposure.analyze(c);
-      check(analysis.summary.length && analysis.visits.length, "No simulated cell paths in " + c.id);
+      // Saved fields are source checks and supply the grid, never the state at t=0.
+      const flow =
+        c === xdr ? data.network : c.reactor === "Ambr 250" ? await ChoAmbr.network(files, c) : net;
+      c.culture = ChoCulture.simulate(c, flow, data.network);
     }
-    return { study: 1, cases, ref: data.ref, warnings: data.warnings };
+    return { study: 2, cases: cases.map(spatialCase), ref: data.ref, warnings: data.warnings };
   }
 
   window.ChoStudy = { prepare, conditions };

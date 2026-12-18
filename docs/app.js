@@ -16,6 +16,13 @@
   const precise = (n) => (Number.isFinite(n) ? Number(n.toPrecision(7)).toString() : "—");
   const distinct = (values) => [...new Set(values)];
   const names = {
+    growth_h: ["Specific growth rate", "h⁻¹"],
+    net_h: ["Net growth rate", "h⁻¹"],
+    memory_s: ["Oxygen stress memory", "s"],
+    dose_s: ["Dose per loop pass", "s"],
+    below_trigger_pct: ["Residence below 10% DO", "%"],
+    minimum_DO_pct: ["Minimum DO", "% air sat."],
+    tank_DO_pct: ["Tank mean DO", "% air sat."],
     producer: ["Producer cells", "10⁶ cells/mL"],
     consumer: ["Consumer cells", "10⁶ cells/mL"],
     inhibited: ["Inhibited cells", "10⁶ cells/mL"],
@@ -40,17 +47,18 @@
   };
   const fields = (rows) => Object.keys(names).filter((k) => Number.isFinite(rows?.[0]?.[k]));
   const metricLabel = (k) => `${names[k][0]} (${names[k][1]})`;
+  const cultureLabel = (k) => (k === "do" ? "Cell exposure DO (% air sat.)" : metricLabel(k));
   const options = (pairs, selected) =>
     pairs
       .map(([v, t]) => `<option value="${esc(v)}"${v === selected ? " selected" : ""}>${esc(t)}</option>`)
       .join("");
   const select = (id, label, pairs, value) =>
     `<select id="${id}" aria-label="${esc(label)}">${options(pairs, value)}</select>`;
-  const variable = (id, keys, val) =>
+  const variable = (id, keys, val, describe = metricLabel) =>
     select(
       id,
       "Variable",
-      keys.map((k) => [k, metricLabel(k)]),
+      keys.map((k) => [k, describe(k)]),
       val,
     );
   const card = (name, detail, contents, tool = "") =>
@@ -78,9 +86,22 @@
   const caseStatus = () => `${db.cases.length} ${shared ? "shared" : "local"} cases`;
   const tauOf = (c) => Number(c.condition?.match(/^tau_(\d+)_s$/)?.[1]);
   const label = (c) => `${c.reactor} · ${c.label}`;
-  const kineticsFor = (c) => ChoKinetics.profile(c.condition);
+  const kineticsFor = (c) => c.profile;
+  let originalCases,
+    sample = 112;
+  const elapsed = () => run.day * 24;
+  const stamp = () => elapsed() + " h · " + run.day + " d";
+  function setTime(index) {
+    const id = run?.id;
+    sample = index;
+    db.cases = originalCases.map((c) => ChoCulture.at(c, sample));
+    run = db.cases.find((c) => c.id === id);
+    if (run) render();
+  }
   const compareFields = [
     "do",
+    "growth_h",
+    "net_h",
     "kla",
     "gas",
     "vcd",
@@ -93,7 +114,18 @@
     "our",
     "volume",
   ];
-  const visitFields = ["do", "o2", "vcd", "glucose", "glutamine", "lactate", "ammonia", "titer"];
+  const visitFields = [
+    "do",
+    "growth_h",
+    "net_h",
+    "o2",
+    "vcd",
+    "glucose",
+    "glutamine",
+    "lactate",
+    "ammonia",
+    "titer",
+  ];
   let db,
     run,
     tab = "Overview",
@@ -104,6 +136,7 @@
     threshold = 10,
     compareId = null,
     compareKey = "do",
+    trendKey = "vcd",
     cell = "all",
     assay = null,
     focusId = null,
@@ -128,7 +161,17 @@
         <span>Loop residence</span>
         ${loop ? residence.map((t) => `<button data-time="${t}" aria-pressed="${seconds === t}">${t} s</button>`).join("") : "<strong>No external loop</strong>"}
       </div>
+    </div>
+    <div class="timebar">
+      <label for="sample">Culture time</label>
+      <button id="earlier" aria-label="Previous 3 hours">−</button>
+      <input type="range" id="sample" min="0" max="112" value="${sample}" step="1">
+      <button id="later" aria-label="Next 3 hours">+</button>
+      <output for="sample" id="clock"></output>
     </div>`;
+    $("sample").oninput = (e) => setTime(+e.target.value);
+    $("earlier").onclick = () => setTime(Math.max(0, sample - 1));
+    $("later").onclick = () => setTime(Math.min(112, sample + 1));
     for (const b of document.querySelectorAll("[data-reactor]"))
       b.onclick = () => {
         const index = b.dataset.reactor;
@@ -148,7 +191,12 @@
     $("tabs").querySelector('[aria-selected="true"]').focus({ preventScroll: true });
   }
   function render() {
-    $("heading").textContent = label(run) + " / " + tab;
+    $("heading").textContent = label(run) + " / " + tab + " / " + stamp();
+    $("sample").value = sample;
+    $("sample").setAttribute("aria-valuetext", stamp());
+    $("clock").textContent = stamp();
+    $("earlier").disabled = sample === 0;
+    $("later").disabled = sample === 112;
     $("print").hidden = false;
     $("print").onclick = () => window.print();
     const bar = $("tabs");
@@ -211,8 +259,8 @@
       run.reactor === "Ambr 250"
         ? "The Ambr 250 mesh represents the nominal 5 L study. The model rescales liquid volumes to that inventory."
         : run.reactor === "UniVessel"
-          ? "The 50-compartment calculation uses the UniVessel flow field and the selected circulation rate."
-          : "The 38 s flow field supplies the tank geometry and gas transfer. The model uses the bulk cell density with no loop.";
+          ? "The selected pump rate sets circulation through the UniVessel loop."
+          : "The 38 s CFD field supplies the tank geometry and gas transfer.";
     view.innerHTML = `<div class="grid">
       ${card(
         "Compartment map",
@@ -222,8 +270,9 @@
       )}
       <section class="stats">
         <h2>Tank summary</h2>
-        <p>Volume-weighted means across all compartments</p>
-        ${measure("Dissolved oxygen", fmt(d.mean), "% air sat.")}
+        <p>${run.pfr ? "Cell exposure includes time in the loop." : "Cells circulate within the tank."}</p>
+        ${measure("Tank DO", fmt(d.mean), "% air sat.")}
+        ${measure("Cell exposure DO", fmt(run.population.do), "% air sat.")}
         ${measure("Mass transfer, kLa", fmt(k.mean), "h⁻¹")}
         ${measure("Viable cell density", fmt(stats(rows, "vcd").mean), "10⁶ cells/mL")}
         ${measure("Liquid volume", fmt(d.total, d.total > 100 ? 1 : 3), "L")}
@@ -237,7 +286,7 @@
         <div id="below" aria-live="polite"></div>
       </section>
     </div>
-    <div class="basis"><strong>${esc(run.basis)}</strong> ${esc(caption)} <span>The spatial fields use the culture model at 120 h.</span></div>
+    <div class="basis"><strong>${esc(run.basis)}</strong> ${esc(caption)} <span>${esc(run.notes[0])}</span> <span>${esc(run.notes[2])}</span></div>
     <section class="card"><div class="toolbar"><div><h2>Compartment values</h2><p>Sorted tank inventory. CSV includes all variables at full precision.</p></div><div class="flex">
       ${select(
         "sort",
@@ -328,6 +377,13 @@
     "producer",
     "consumer",
     "inhibited",
+    "growth_h",
+    "net_h",
+    "memory_s",
+    "dose_s",
+    "below_trigger_pct",
+    "minimum_DO_pct",
+    "tank_DO_pct",
     "do",
   ];
   function kinetics() {
@@ -338,16 +394,16 @@
     const allowScale = measured[0]?.normalized && scale;
     const normalized = allowScale && fitMode === "scaled";
     const showFit = measured.length && (!allowScale || normalized);
-    const measure = normalized ? names[k][0] + " (normalized)" : metricLabel(k);
-    const series = [
-      { name: "Shared CHO model", points: rows.map((r) => [r.time, r[k] / (normalized ? scale : 1)]) },
-    ];
+    const measure = normalized ? names[k][0] + " (normalized)" : cultureLabel(k);
+    const series = [{ name: label(run), points: rows.map((r) => [r.time, r[k] / (normalized ? scale : 1)]) }];
     if (showFit) series.push(trace("Study reference", measured, "time", "value", { dots: true }));
-    const context = run.pfr
-      ? "Both loop reactors use the same fitted culture trajectory at a given residence time. Their tank flow fields differ."
-      : "The tank-only calculation uses the zero-pass reference. The culture fit holds oxygen at 40%. The tank map calculates local oxygen from transfer and uptake.";
+    const context =
+      "Local oxygen enters the growth equation in each compartment. The model weights those rates by expected cell residence time. " +
+      (run.pfr
+        ? "Loop exposure also drives stress memory and inhibition."
+        : "There is no loop pass. Local tank oxygen still affects growth and stress memory.");
     const note = showFit
-      ? `Points show the Figure 4 observations used to fit the model.${normalized ? ` The model is divided by ${precise(scale)} g/L.` : ""}`
+      ? `Points show the Figure 4 calibration data shared across vessel geometries.${normalized ? ` The model is divided by ${precise(scale)} g/L.` : ""}`
       : allowScale
         ? "Choose Normalized overlay to include the study observations."
         : k === "glutamine"
@@ -358,7 +414,7 @@
         "Culture trajectory",
         `${label(run)}. The vertical line marks the time used for the tank map.`,
         `<div id="kineticPlot"></div><div class="basis">${context} ${note}</div>`,
-        `<div class="flex">${variable("kineticKey", cultureFields, k)}${
+        `<div class="flex">${variable("kineticKey", cultureFields, k, cultureLabel)}${
           allowScale
             ? select(
                 "units",
@@ -373,25 +429,33 @@
         }<button id="fitCsv">${dlIcon}CSV</button></div>`,
       ) +
       `<div class="grid equal">${card(
-        "Culture at 120 h",
-        "Concentrations supplied to the spatial model.",
+        "Culture at " + stamp(),
+        "Predicted population and exposure at the selected time.",
         table(
-          ["Variable", "Bulk value"],
-          ["vcd", "glucose", "glutamine", "lactate", "ammonia", "titer"].map((field) => [
-            metricLabel(field),
-            fmt(rows.find((r) => r.time === 5)[field], 4),
-          ]),
+          ["Variable", "Population value"],
+          [
+            "do",
+            "tank_DO_pct",
+            "growth_h",
+            "memory_s",
+            "vcd",
+            "glucose",
+            "glutamine",
+            "lactate",
+            "ammonia",
+            "titer",
+          ].map((field) => [cultureLabel(field), fmt(rows[sample][field], 4)]),
         ),
       )}
       ${card("Inferred feed", "Fitted concentrations in the shared reference model.", '<div id="feed"></div>')}</div>`;
-    plot("kineticPlot", "Time (d)", measure, series, 5, 327);
+    plot("kineticPlot", "Time (d)", measure, series, run.day, 327);
     const feed = rows.map((r) => ({ time: r.time, ...ChoKinetics.feedAt(r.time) }));
     plot(
       "feed",
       "Time (d)",
       "Feed (g/L)",
       ["glucose", "glutamine"].map((k) => trace(names[k][0], feed, "time", k)),
-      5,
+      run.day,
       224,
     );
     $("kineticKey").onchange = (e) => {
@@ -433,7 +497,12 @@
     );
     view.innerHTML =
       card(
-        "Exposure along cell paths",
+        "Oxygen exposure across 14 days",
+        "Residence-weighted DO includes every tank compartment and loop stage. The minimum is the lowest local DO at each time.",
+        '<div id="cultureExposure"></div>',
+      ) +
+      card(
+        "Exposure along cell paths at " + elapsed() + " h",
         description,
         '<div id="tracks"></div>',
         `<div class="flex">${select("cell", "Cell", [["all", "All tracked cells"], ...choices], cell)}${variable("visitKey", visitFields, k)}<button id="visitsCsv">${dlIcon}Visits CSV</button></div>`,
@@ -473,7 +542,13 @@
           totals.map((t) => [t, ...dwell.map((d) => fmt(d.get(t) || 0, 4))]),
         )}</details>`,
       );
-    plot("tracks", "Elapsed time (s)", metricLabel(k), paths, null, 302);
+    const exposureLines = [
+      trace("Cell exposure", run.profile, "time", "do"),
+      trace("Lowest local DO", run.profile, "time", "minimum_DO_pct"),
+    ];
+    if (run.pfr) exposureLines.push(trace("Tank mean", run.profile, "time", "tank_DO_pct"));
+    plot("cultureExposure", "Time (d)", "Dissolved oxygen (% air sat.)", exposureLines, run.day, 248);
+    plot("tracks", "Time along reference path (s)", metricLabel(k), paths, null, 302);
     // Keep PFR and STR IDs distinct even when they share the same number.
     const nTank = run.rows.length;
     plot(
@@ -517,6 +592,7 @@
       const s = stats(c.rows, k);
       return {
         reactor: c.reactor,
+        culture_hour: elapsed(),
         case: c.label,
         basis: c.basis,
         compartments: c.rows.length,
@@ -527,13 +603,14 @@
         max: s.max,
         DO_cutoff_pct: threshold,
         volume_below_pct: stats(c.rows, "do", threshold).below,
+        residence_weighted_DO_pct: c.population.do,
         loop_outlet_DO_pct: c.pfr?.at(-1).do,
       };
     });
     const delta = stats(run.rows, k).mean - stats(other.rows, k).mean;
     view.innerHTML =
       card(
-        "Compare tank distributions",
+        "Tank distributions at " + elapsed() + " h",
         "Each curve shows the share of liquid at or below each value.",
         `<div id="contrast"></div><div class="basis"><strong>Difference in means</strong> ${label(run)} minus ${label(other)} is ${precise(Math.abs(delta) < 1e-10 ? 0 : delta)} ${k === "do" || k === "gas" ? "percentage points" : unit}. Each tank uses its own liquid volume and grid.</div>`,
         `<div class="flex">${select(
@@ -544,20 +621,51 @@
         )}${variable("compareKey", compareFields, k)}</div>`,
       ) +
       card(
+        "Culture trajectories",
+        "Both curves use the same kinetic equations and parameters with each reactor’s own oxygen field.",
+        `<div id="trends"></div><div class="basis" id="trendReadout"></div>`,
+        `<div class="flex">${variable("trendKey", cultureFields, trendKey, cultureLabel)}<button id="trendCSV">${dlIcon}Trajectories CSV</button></div>`,
+      ) +
+      card(
         `Case summary · ${metricLabel(k)}`,
-        `The low DO column uses the ${threshold}% cutoff. Select a row to open its map.`,
-        '<div class="scroll"><table><thead><tr><th>Reactor and case</th><th>Min</th><th>Mean</th><th>Max</th><th>Low DO (vol %)</th><th>Loop outlet DO (%)</th></tr></thead><tbody>' +
+        `Min, mean and max describe the tank. Low DO is the tank volume below ${threshold}%. Cell exposure includes the loop where present.`,
+        '<div class="scroll"><table><thead><tr><th>Reactor and case</th><th>Min</th><th>Mean</th><th>Max</th><th>Low DO (vol %)</th><th>Cell exposure DO (%)</th><th>Loop outlet DO (%)</th></tr></thead><tbody>' +
           summary
             .map(
               (
                 s,
                 i,
               ) => `<tr class="${db.cases[i] === run ? "selected" : ""}"><td><button data-case="${i}">${esc(label(db.cases[i]))}</button></td>
-        <td>${precise(s.min)}</td><td>${precise(s.mean)}</td><td>${precise(s.max)}</td><td>${fmt(s.volume_below_pct)}</td><td>${fmt(s.loop_outlet_DO_pct)}</td></tr>`,
+        <td>${precise(s.min)}</td><td>${precise(s.mean)}</td><td>${precise(s.max)}</td><td>${fmt(s.volume_below_pct)}</td><td>${fmt(s.residence_weighted_DO_pct)}</td><td>${fmt(s.loop_outlet_DO_pct)}</td></tr>`,
             )
             .join("") +
           '</tbody></table></div><p class="gap">Ambr 250 uses a geometry proxy for a nominal 5 L model. Xcellerex has no loop and uses the original gas transfer field. Differences reflect these assumptions as well as the vessel geometry.</p>',
         '<button id="summary">Summary CSV</button>',
+      );
+    const pair = [run, other];
+    plot(
+      "trends",
+      "Time (d)",
+      cultureLabel(trendKey),
+      pair.map((c) => trace(label(c), c.profile, "time", trendKey)),
+      run.day,
+      268,
+    );
+    $("trendReadout").textContent =
+      stamp() +
+      "   /   " +
+      pair
+        .map((c) => label(c) + "   " + precise(c.population[trendKey]) + " " + names[trendKey][1])
+        .join("    |    ");
+    $("trendKey").onchange = (e) => {
+      trendKey = e.target.value;
+      compare();
+      $("trendKey").focus({ preventScroll: true });
+    };
+    $("trendCSV").onclick = () =>
+      downloadRows(
+        "trajectories",
+        pair.flatMap((c) => c.profile.map((r) => ({ reactor: c.reactor, ...r }))),
       );
     $("summary").onclick = () => downloadRows("comparison", summary);
     for (const btn of view.querySelectorAll("[data-case]"))
@@ -691,6 +799,8 @@
     hypoxic: "hypoxic_time_s",
     predicted: "predicted_DO_pct",
     measured: "observed_DO_pct",
+    growth_h: "specific_growth_per_h",
+    net_h: "net_growth_per_h",
     producer: "producer_million_cells_mL",
     consumer: "consumer_million_cells_mL",
     inhibited: "inhibited_million_cells_mL",
@@ -698,8 +808,13 @@
   function downloadRows(kind, rows) {
     if (!rows?.length) return;
     const keys = distinct(rows.flatMap((r) => Object.keys(r))),
-      day = ["kinetics", "observations", "inferred-feed"].includes(kind);
+      day = ["kinetics", "trajectories", "observations", "inferred-feed"].includes(kind);
     const unitNames = { ...exportKeys, time: day ? "culture_day" : "time_s" };
+    if (day && (kind === "kinetics" || kind === "trajectories")) unitNames.do = "residence_weighted_DO_pct";
+    if (kind === "visits") {
+      keys.push("culture_hour");
+      rows = rows.map((r) => ({ ...r, culture_hour: elapsed() }));
+    }
     const safe = (v) => {
       if (v == null) return "";
       if (typeof v === "number") return String(v);
@@ -711,12 +826,17 @@
       keys.map((k) => unitNames[k] || k).join(","),
       ...rows.map((r) => keys.map((k) => safe(r[k])).join(",")),
     ].join("\r\n");
-    download(`${run.id}-${kind}.csv`, csv + "\r\n", "text/csv;charset=utf-8");
+    download(`${run.id}-${day ? "" : elapsed() + "h-"}${kind}.csv`, csv + "\r\n", "text/csv;charset=utf-8");
   }
   const zoneRows = () =>
-    run.rows.map((r) => ({ ...r, DO_cutoff_pct: threshold, below_cutoff: r.do < threshold }));
+    run.rows.map((r) => ({
+      ...r,
+      culture_hour: elapsed(),
+      DO_cutoff_pct: threshold,
+      below_cutoff: r.do < threshold,
+    }));
   function exportsView() {
-    const { rows, grid, pfr, sensors, tracks, releases, ...meta } = run;
+    const { rows, grid, pfr, sensors, tracks, releases, profile, ...meta } = run;
     const { visits, description } = ChoExposure.analyze(run, threshold);
     const tables = [
       ["compartments", "Tank compartments", zoneRows()],
@@ -743,8 +863,18 @@
       cell_exposure: description,
       reference_sources: db.ref.sources,
       figure4_fitted_scales_g_L: db.ref.fit.scales,
-      bulk_model: ChoKinetics.model,
-      bulk_reference: refKey(run),
+      culture_hour: elapsed(),
+      bulk_model: {
+        ...ChoKinetics.model,
+        operation: {
+          ...ChoKinetics.model.operation,
+          oxygen_mode: "local-compartment-residence",
+          controlled_tank: !!run.pfr,
+        },
+      },
+      rate_basis: "Residence-weighted local Monod rates at each RK4 stage",
+      trigger_pct: ChoCulture.trigger,
+      observation_reference: refKey(run),
     };
     const paramLabels = {
       track_seed: "Particle seed",
@@ -757,6 +887,7 @@
       air_saturation_mg_L: "Air saturation (mg/L)",
       native_CFD_volume_L: "Native CFD liquid volume (L)",
       oxygen_control: "Oxygen control",
+      oxygen_availability_mg_L: "Oxygen uptake limit (mg/L)",
       qO2_pmol_cell_day: "Specific uptake (pmol O₂/cell/day)",
       hypoxic_threshold_mg_L: "Hypoxia threshold (mg/L)",
       integration_seconds: "Integration time (s)",
@@ -767,8 +898,9 @@
       `<ul class="sources">${list.map((p) => `<li><code>${esc(p)}</code></li>`).join("")}</ul>`;
     view.innerHTML =
       card(
-        "Download results",
-        label(run) + ". CSV files retain full precision. The summary includes the fitted ODE parameters.",
+        "Download results at " + elapsed() + " h",
+        label(run) +
+          ". The kinetics CSV spans all 14 days. Tank and visit files use the selected time. The summary includes the fitted ODE parameters.",
         `<div class="downloads">${tables.map(([kind, title]) => `<button data-save="${kind}">${dlIcon}${title}</button>`).join("")}
        <button id="metadata" class="primary">${dlIcon}Model summary (JSON)</button></div>
        <p class="gap">Study observations come from the original calibration. They are shared across geometries. The tank-only case uses the bypass reference for comparison.</p>`,
@@ -800,7 +932,7 @@
         ),
       );
     $("metadata").onclick = () =>
-      download(run.id + ".json", JSON.stringify(metadata, null, 2), "application/json");
+      download(run.id + "-" + elapsed() + "h.json", JSON.stringify(metadata, null, 2), "application/json");
     for (const button of view.querySelectorAll("[data-save]"))
       button.onclick = () => {
         const [kind, , data] = tables.find((t) => t[0] === button.dataset.save);
@@ -815,11 +947,16 @@
         (result.warnings?.[0] || ""),
     );
     check(
-      result.study === 1 && result.cases.length === 9,
+      result.study === 2 &&
+        result.cases.length === 9 &&
+        result.cases.every((c) => c.culture?.profile.length === 113 && c.culture?.frames.length === 113),
       "This app needs the current nine-case dataset. Rebuild from the source project.",
     );
     ChoKinetics.configure(result.ref);
-    db = result;
+    originalCases = result.cases;
+    db = { ref: result.ref, warnings: result.warnings };
+    run = null;
+    setTime(112);
     assay = null;
     tab = "Overview";
     $("start").hidden = true;
@@ -870,7 +1007,7 @@
   }
 
   async function fetchShared() {
-    const index = await fetch("./data/manifest.json?study=1", { cache: "no-cache" });
+    const index = await fetch("./data/manifest.json?study=2", { cache: "no-cache" });
     check(index.ok, "The results index could not be loaded.");
     const info = await index.json();
     check(

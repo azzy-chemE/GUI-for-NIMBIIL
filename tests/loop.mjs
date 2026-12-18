@@ -8,9 +8,10 @@ globalThis.window = globalThis;
 await import("../docs/data.js");
 await import("../docs/kinetics.js");
 await import("../docs/loop.js");
+await import("../docs/culture.js");
 const { stats } = ChoData;
-const near = (x, y, tol = 1e-9) => assert.ok(Math.abs(x - y) < tol, x + " vs. " + y);
 const chemistry = ["vcd", "glucose", "lactate", "glutamine", "titer", "ammonia"];
+const near = (x, y, tol = 1e-9) => assert.ok(Math.abs(x - y) < tol, x + " vs. " + y);
 const tank = [
   { id: 1, volume: 1, kla: 14 },
   { id: 20, volume: 3, kla: 27 },
@@ -57,27 +58,28 @@ test("published UniVessel solutions conserve oxygen along the loop and across th
   assert.equal(runs.length, 4);
   const outlets = [];
   for (const tau of [70, 80, 90, 120]) {
-    const c = runs.find((r) => r.condition === "tau_" + tau + "_s");
-    const { rows, pfr, settings: s } = c;
-    const bulk = ChoKinetics.profile(c.condition).find((r) => r.time === c.day);
-    for (const k of [...chemistry, "do"]) near(stats(rows, k).mean, bulk[k]);
-    near(s.circulation_L_min, (60 * 1.07) / tau);
-    near(pfr.at(-1).time, tau);
-    const step = tau / s.PFR_stages;
-    for (let j = 1; j < pfr.length; j++) {
-      near(pfr[j].time - pfr[j - 1].time, step);
-      near(((pfr[j - 1].o2 - pfr[j].o2) * 3600) / step, pfr[j].our);
+    const source = runs.find((r) => r.condition === "tau_" + tau + "_s");
+    for (const index of [0, 31, 40, 77, 112]) {
+      const { rows, pfr, settings: s } = ChoCulture.at(source, index);
+      near(stats(rows, "do").mean, 40);
+      near(s.circulation_L_min, (60 * 1.07) / tau);
+      near(pfr.at(-1).time, tau);
+      const step = tau / s.PFR_stages;
+      for (let j = 1; j < pfr.length; j++) {
+        near(pfr[j].time - pfr[j - 1].time, step);
+        near(((pfr[j - 1].o2 - pfr[j].o2) * 3600) / step, pfr[j].our);
+      }
+      const gasSurplus = rows.reduce(
+        (sum, r) => sum + r.volume * (r.kla * (s.gas_driver_mg_L - r.o2) - r.our),
+        0,
+      );
+      const oxygenDrop = pfr[0].o2 - pfr.at(-1).o2;
+      near(gasSurplus, s.circulation_L_min * 60 * oxygenDrop, 1e-8);
+      if (index === 112) outlets.push(pfr.at(-1).do);
     }
-    const gasSurplus = rows.reduce(
-      (sum, r) => sum + r.volume * (r.kla * (s.gas_driver_mg_L - r.o2) - r.our),
-      0,
-    );
-    const oxygenDrop = pfr[0].o2 - pfr.at(-1).o2;
-    near(gasSurplus, s.circulation_L_min * 60 * oxygenDrop, 1e-8);
-    outlets.push(pfr.at(-1).do);
   }
   assert.ok(outlets.every((v, i) => !i || v < outlets[i - 1]));
-  near(outlets[1], 21.6640897, 1e-5);
+  near(outlets[1], 1.4741246, 1e-5);
 });
 
 // Local source compatibility tests: node tests/loop.mjs /path/to/Final
