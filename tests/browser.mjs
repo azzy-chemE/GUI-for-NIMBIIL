@@ -6,6 +6,8 @@ import { readFile } from "node:fs/promises";
 export async function checkDashboard(page) {
   const byId = (id) => page.locator("#" + id);
   const tabs = ["Overview", "Cell kinetics", "Cell exposure", "Compare", "Glycosylation", "Export"];
+  const removedNote =
+    /Local oxygen model|mesh represents the nominal|selected pump rate sets circulation|CFD field supplies the tank geometry|ideal controller|first-order mixing estimates/i;
   const show = (name) => page.getByRole("tab", { name, exact: true }).click();
   const press = (name) => page.getByRole("button", { name, exact: true }).first().click();
   const choose = (id, value) => byId(id).selectOption(value);
@@ -17,7 +19,9 @@ export async function checkDashboard(page) {
   const assertLayout = async (label) => {
     const excess = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert(excess <= 1, label + " overflows by " + excess + " pixels");
-    assert.doesNotMatch(await byId("view").innerText(), /\bNaN\b|\bundefined\b|\bInfinity\b/);
+    const content = await byId("view").innerText();
+    assert.doesNotMatch(content, /\bNaN\b|\bundefined\b|\bInfinity\b/);
+    assert.doesNotMatch(content, removedNote);
   };
   await byId("workspace").waitFor({ state: "visible", timeout: 60000 });
   assert.equal(await byId("status").innerText(), "9 shared cases");
@@ -54,6 +58,8 @@ export async function checkDashboard(page) {
         /Culture day|Day 5|5 min|snapshot|kLa|density|partition/i,
       );
       assert.equal(await page.locator("#sections canvas").count(), 2);
+      assert.equal(await page.locator("#view > .basis").count(), 0);
+      assert(await byId("values").isVisible());
       await record("variable");
       const slider = byId("sample");
       assert.equal(await slider.inputValue(), "112");
@@ -100,6 +106,7 @@ export async function checkDashboard(page) {
       tested++;
     }
     const meta = JSON.parse(await download("#metadata"));
+    assert.doesNotMatch(JSON.stringify(meta), removedNote);
     assert.equal(meta.reactor, name);
     assert.equal(meta.bulk_model.operation.oxygen_mode, "local-compartment-residence");
     assert.equal(meta.culture_hour, 336);
@@ -109,6 +116,7 @@ export async function checkDashboard(page) {
     assert.match(traces, /residence_weighted_DO_pct/);
     assert.match(traces, /specific_growth_per_h/);
     await show("Compare");
+    assert.doesNotMatch(await download("#summary"), removedNote);
     assert.equal((await download("#trendCSV")).trim().split("\n").length, 227);
     await show("Overview");
     const rows = await download("#csv");

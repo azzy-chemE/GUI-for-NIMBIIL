@@ -50,7 +50,7 @@ The numerical checks include all 1,017 published time points, residence-weighted
 
 ## Maintaining the published data
 
-The public site uses `docs/` on `feature/bioreactor-results`. Raw CFD exports, absolute paths and full solver manifests stay outside the repository. Run the following commands from the checkout with the source project's `Final` folder available. The reader regression checks the full source archive separately from the nine displayed cases.
+The public site uses `docs/` on `main`. Raw CFD exports, absolute paths and full solver manifests stay outside the repository. Run the following commands from the checkout with the source project's `Final` folder available. The reader regression checks the full source archive separately from the nine displayed cases.
 
 ```sh
 node tests/real-data.mjs /path/to/Final

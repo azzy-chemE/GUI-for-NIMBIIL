@@ -255,12 +255,6 @@
       k = stats(rows, "kla");
     const measure = (name, value, unit) =>
       `<div class="fieldrow"><span>${name}</span><strong>${value} <small>${unit}</small></strong></div>`;
-    const caption =
-      run.reactor === "Ambr 250"
-        ? "The Ambr 250 mesh represents the nominal 5 L study. The model rescales liquid volumes to that inventory."
-        : run.reactor === "UniVessel"
-          ? "The selected pump rate sets circulation through the UniVessel loop."
-          : "The 38 s CFD field supplies the tank geometry and gas transfer.";
     view.innerHTML = `<div class="grid">
       ${card(
         "Compartment map",
@@ -286,7 +280,6 @@
         <div id="below" aria-live="polite"></div>
       </section>
     </div>
-    <div class="basis"><strong>${esc(run.basis)}</strong> ${esc(caption)} <span>${esc(run.notes[0])}</span> <span>${esc(run.notes[2])}</span></div>
     <section class="card"><div class="toolbar"><div><h2>Compartment values</h2><p>Sorted tank inventory. CSV includes all variables at full precision.</p></div><div class="flex">
       ${select(
         "sort",
@@ -594,7 +587,6 @@
         reactor: c.reactor,
         culture_hour: elapsed(),
         case: c.label,
-        basis: c.basis,
         compartments: c.rows.length,
         field: k,
         unit,
@@ -907,9 +899,8 @@
       ) +
       card(
         "Model and inputs",
-        run.basis,
-        `<p>${esc(run.description)} ${esc(description)}</p>${run.notes.map((n) => `<p>${esc(n)}</p>`).join("")}
-          <div class="gap">${table(
+        description,
+        `<div class="gap">${table(
             ["Parameter", "Value"],
             Object.entries(run.settings)
               .filter(([, v]) => v != null)

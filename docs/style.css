@@ -422,9 +422,6 @@ footer {
   padding-top: 24px;
   border-top: 1px solid var(--line);
 }
-#view > .basis + .card {
-  margin-top: 25px;
-}
 #sections {
   min-width: 0;
   position: relative;

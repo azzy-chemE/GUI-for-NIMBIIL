@@ -181,17 +181,6 @@
       fraction,
       ...field(i ? base.length + i - 1 : base.findIndex((r) => r.id === inlet)),
     }));
-    const controlled =
-      "The tank mean is held at 40% air saturation by an ideal controller. The calculated oxygen supply may exceed air equilibrium. Actual delivery has not been demonstrated.";
-    const tankOnly =
-      "The original 38 s CFD field sets transfer and exchange. Feed and withdrawal preserve the reference dilution rate in a tank of constant volume.";
-    const assumption = loop ? controlled : tankOnly;
-    const origin =
-      source.reactor === "Ambr 250"
-        ? "The nominal 5 L study uses an Ambr flow proxy. Adjacent velocities determine the symmetric exchanges."
-        : loop
-          ? "The UniVessel flow field sets tank exchange frequencies. The pump rate changes with the selected loop residence."
-          : "No loop dose is applied.";
     return {
       ...meta,
       day: state.time,
@@ -200,13 +189,6 @@
       rows,
       pfr,
       population: state,
-      basis: "Local oxygen model",
-      description: origin,
-      notes: [
-        assumption,
-        "The culture model weights local reaction rates by expected residence across the full circulation network. The three short reference tracks illustrate exposure.",
-        "Oxygen uses current population density. Local cell and metabolite deviations are first-order mixing estimates. The original flow pattern and transfer coefficients stay fixed over 14 days.",
-      ],
     };
   }
 
